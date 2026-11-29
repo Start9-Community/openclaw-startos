@@ -2,7 +2,7 @@ import { mkdir } from 'fs/promises'
 import { openclawJson } from '../fileModels/openclaw.json'
 import { startCliConfigYaml } from '../fileModels/startCliConfig.yaml'
 import { sdk } from '../sdk'
-import { mainMounts, HEARTBEAT_PROMPT } from '../utils'
+import { mainMounts } from '../utils'
 
 export const initializeService = sdk.setupOnInit(async (effects, kind) => {
   // Get the OS IP and set url to startos/config.yaml
@@ -52,12 +52,6 @@ export const initializeService = sdk.setupOnInit(async (effects, kind) => {
       controlUi: {
         enabled: true,
         dangerouslyAllowHostHeaderOriginFallback: false,
-      },
-    },
-    agents: {
-      defaults: {
-        // The default route, `owner`, skips the run (`no-route`) until a chat channel has an owner.
-        heartbeat: { every: '24h', target: 'none', prompt: HEARTBEAT_PROMPT },
       },
     },
     skills: {

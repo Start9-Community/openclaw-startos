@@ -86,9 +86,12 @@ export async function refreshLocalBackends(effects: T.Effects): Promise<void> {
   const updates: Record<string, { baseUrl?: string; apiKey?: string }> = {}
 
   for (const [id, entry] of Object.entries(providers)) {
-    if (!(id in LOCAL_BACKENDS)) continue
+    if (!(id in LOCAL_BACKENDS) || !entry) continue
     const baseUrl = await depApiBaseUrl(effects, id)
-    const apiKey = await depApiKey(effects, id)
+    // A keyless backend's key is the user's to set; only a published one heals.
+    const apiKey = LOCAL_BACKENDS[id].needsKey
+      ? await depApiKey(effects, id)
+      : null
     const update = {
       ...(baseUrl && baseUrl !== entry.baseUrl ? { baseUrl } : {}),
       ...(apiKey && apiKey !== entry.apiKey ? { apiKey } : {}),

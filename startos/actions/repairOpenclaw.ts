@@ -1,5 +1,5 @@
 import { sdk } from '../sdk'
-import { DOCTOR_TIMEOUT_MS, runOpenclawCli } from '../utils'
+import { DOCTOR_TIMEOUT_MS, runOpenclawCliStopped } from '../utils'
 import { i18n } from '../i18n'
 
 const { InputSpec, Value, Variants } = sdk
@@ -76,7 +76,7 @@ export const repairOpenclaw = sdk.Action.withInput(
           ? ['doctor', '--fix', '--non-interactive']
           : ['doctor', '--lint']
 
-    const result = await runOpenclawCli(
+    const result = await runOpenclawCliStopped(
       effects,
       'openclaw-doctor',
       args,

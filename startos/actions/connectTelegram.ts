@@ -13,9 +13,11 @@ const inputSpec = InputSpec.of({
   botToken: Value.text({
     name: i18n('Bot Token'),
     description: i18n(
-      'Telegram bot token from @BotFather. Create a bot at https://t.me/BotFather and copy the token.',
+      'Telegram bot token from @BotFather. Create a bot at https://t.me/BotFather and copy the token. Leave blank to keep the current token, including a SecretRef.',
     ),
-    required: true,
+    // Optional so a blank submit keeps the current token: a SecretRef cannot be
+    // shown in a text field, and re-entering it as plaintext would replace it.
+    required: false,
     default: null,
     masked: true,
     placeholder: '123456789:ABCdefGHIjklMNOpqrSTUvwxYZ',
@@ -51,17 +53,28 @@ export const connectTelegram = sdk.Action.withInput(
     const telegram = config?.channels?.telegram
 
     return {
-      botToken: telegram?.botToken ?? '',
+      botToken:
+        typeof telegram?.botToken === 'string' ? telegram.botToken : undefined,
       dmPolicy: (telegram?.dmPolicy as 'pairing') ?? 'pairing',
     }
   },
 
   async ({ effects, input }) => {
+    const entered = input.botToken?.trim()
+    if (!entered) {
+      const current = await openclawJson
+        .read((c) => c.channels?.telegram?.botToken)
+        .once()
+      if (!current)
+        throw new Error(i18n('Enter the bot token from @BotFather.'))
+    }
+
     await openclawJson.merge(effects, {
       channels: {
         telegram: {
           enabled: true,
-          botToken: input.botToken,
+          // Omitted when blank, so the merge leaves the stored token (or ref) alone.
+          ...(entered ? { botToken: entered } : {}),
           dmPolicy: input.dmPolicy,
         },
       },

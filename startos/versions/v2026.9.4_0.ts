@@ -6,7 +6,7 @@ import {
 } from '../fileModels/authProfiles.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { DOCTOR_TIMEOUT_MS, runOpenclawCli } from '../utils'
+import { DOCTOR_TIMEOUT_MS, runOpenclawCliStopped } from '../utils'
 
 export const v_2026_9_4_0 = VersionInfo.of({
   version: '2026.9.4:0',
@@ -97,7 +97,7 @@ export const v_2026_9_4_0 = VersionInfo.of({
         ['doctor', '--fix', '--non-interactive'],
         ['doctor', '--session-sqlite', 'import', '--session-sqlite-all-agents'],
       ]) {
-        const result = await runOpenclawCli(
+        const result = await runOpenclawCliStopped(
           effects,
           'openclaw-doctor',
           args,

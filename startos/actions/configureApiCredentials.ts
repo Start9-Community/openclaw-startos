@@ -1,7 +1,12 @@
 import { T } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
 import { authProfilesJson, AuthProfile } from '../fileModels/authProfiles.json'
-import { openclawJson } from '../fileModels/openclaw.json'
+import {
+  ModelRow,
+  modelRefs,
+  openclawJson,
+  SecretInput,
+} from '../fileModels/openclaw.json'
 import { depApiBaseUrl, depApiKey, LOCAL_BACKENDS } from '../localBackends'
 import { i18n } from '../i18n'
 
@@ -11,7 +16,13 @@ const { InputSpec, Value, Variants } = sdk
 // bridges and the only one current OpenClaw builds read at runtime — see #12).
 // The union key is OpenClaw's provider prefix in `provider/model` refs; the env
 // var is what main.ts sets. Keep both in sync with main.ts `providerKeyEnvVar`.
-const MANAGED_PROVIDERS = ['anthropic', 'openai', 'google', 'xai'] as const
+const MANAGED_PROVIDERS = [
+  'anthropic',
+  'openai',
+  'google',
+  'xai',
+  'ollama-cloud',
+] as const
 
 // Curated default-model catalogs (exact API model id → label). The chosen model
 // is only the default; it can be changed anytime from Web UI chat with /model,
@@ -112,6 +123,24 @@ const xai = {
   spec: providerSpec(GROK_MODELS, 'grok-4.3', 'xai-...'),
 }
 
+// OpenClaw's `ollama-cloud` provider calls https://ollama.com itself and lists
+// that account's models live, so the model is free text.
+const ollamaCloud = {
+  name: i18n('Ollama (cloud)'),
+  spec: InputSpec.of({
+    model: Value.text({
+      name: i18n('Default Model'),
+      description: i18n(
+        'The exact model id from the Ollama Cloud catalog. Change it anytime from Web UI chat with the /model command.',
+      ),
+      required: true,
+      default: null,
+      placeholder: 'minimax-m2.7',
+    }),
+    apiKey: apiKeyField('Ollama API key'),
+  }),
+}
+
 // Local backends take a single served-model field; baseUrl (and vLLM's key) are
 // wired by the save handler into openclaw.json `models.providers.<id>`.
 const servedModelField = (placeholder: string) =>
@@ -145,6 +174,7 @@ const allVariants = {
   openai,
   google,
   xai,
+  'ollama-cloud': ollamaCloud,
   ollama,
   vllm,
   'llama-cpp': llamacpp,
@@ -160,7 +190,7 @@ const inputSpec = InputSpec.of({
   primary: Value.union({
     name: i18n('Primary Provider'),
     description: i18n(
-      'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency',
+      'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency',
     ),
     default: 'anthropic',
     variants: primaryVariants,
@@ -211,6 +241,11 @@ function prefillProvider(id: string | undefined) {
         selection: 'xai' as const,
         value: prefillModel(GROK_MODELS, parsed.model),
       }
+    case 'ollama-cloud':
+      return {
+        selection: 'ollama-cloud' as const,
+        value: { model: parsed.model },
+      }
     case 'ollama':
       return { selection: 'ollama' as const, value: { model: parsed.model } }
     case 'vllm':
@@ -253,17 +288,19 @@ export const configureApiCredentials = sdk.Action.withInput(
   // Pre-fill provider + model from the stored config. API keys are never echoed
   // back into the form (the field's `default: null` leaves them blank).
   async ({ effects }) => {
-    const model = await openclawJson
-      .read((c) => c.agents?.defaults?.model)
-      .once()
-      .catch(() => undefined)
+    const model = modelRefs(
+      await openclawJson
+        .read((c) => c.agents?.defaults?.model)
+        .once()
+        .catch(() => undefined),
+    )
 
     return {
-      primary: prefillProvider(model?.primary) ?? {
+      primary: prefillProvider(model.primary) ?? {
         selection: 'anthropic' as const,
         value: {},
       },
-      fallback: prefillProvider(model?.fallbacks?.[0]) ?? {
+      fallback: prefillProvider(model.fallbacks?.[0]) ?? {
         selection: 'disabled' as const,
         value: {},
       },
@@ -284,16 +321,19 @@ export const configureApiCredentials = sdk.Action.withInput(
 
     type LocalEntry = {
       baseUrl: string
-      apiKey: string
+      apiKey: SecretInput
       api: string
       timeoutSeconds: number
-      models: { id: string; name: string; input: string[] }[]
+      models: ModelRow[]
     }
     // models.providers entries for the selected local backend(s), deep-merged
     // into openclaw.json. A backend the user has stopped using lingers
     // harmlessly (inert once unreferenced; its dependency is dropped by
     // dependencies.ts).
     const providers: Record<string, LocalEntry> = {}
+    // The merge replaces `models` whole, so start from the rows on disk.
+    const existingProviders =
+      (await openclawJson.read((c) => c.models?.providers).once()) ?? {}
 
     const resolve = async (u: ProviderUnion): Promise<string | undefined> => {
       if (u.selection === 'disabled') return undefined
@@ -318,7 +358,11 @@ export const configureApiCredentials = sdk.Action.withInput(
       // Local backend — an openai-completions provider in models.providers.
       const backend = LOCAL_BACKENDS[sel]
       const model = (u.value.model ?? '').trim()
-      const apiKey = await depApiKey(effects, sel)
+      const onDisk = existingProviders[sel]
+      // A keyless backend keeps a key (or SecretRef) the user set on it.
+      const apiKey: SecretInput | null =
+        (!LOCAL_BACKENDS[sel].needsKey && onDisk?.apiKey) ||
+        (await depApiKey(effects, sel))
       if (!apiKey) {
         throw new Error(
           i18n(
@@ -339,7 +383,7 @@ export const configureApiCredentials = sdk.Action.withInput(
         apiKey,
         api: backend.api,
         timeoutSeconds: 300,
-        models: [],
+        models: [...(onDisk?.models ?? [])],
       }
       // Overriding models.providers disables auto-discovery, so the chosen model
       // must be listed explicitly for OpenClaw to treat it as known.
