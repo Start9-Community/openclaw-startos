@@ -1,7 +1,9 @@
 import { T } from '@start9labs/start-sdk'
 import { sdk } from './sdk'
-import { openclawJson } from './fileModels/openclaw.json'
+import { modelRefs, openclawJson } from './fileModels/openclaw.json'
 import { simplexJson } from './fileModels/simplex.json'
+import { signalJson } from './fileModels/signal.json'
+import { SIGNAL_BRIDGE_ID } from './signal'
 import { SIMPLEX_BRIDGE_ID } from './simplex'
 
 // Reactive read: OpenClaw rewrites the model selection itself (e.g. /model in
@@ -11,10 +13,10 @@ import { SIMPLEX_BRIDGE_ID } from './simplex'
 const providerInUse =
   (id: string) =>
   async ({ effects }: { effects: T.Effects }) => {
-    const model = await openclawJson
-      .read((c) => c.agents?.defaults?.model)
-      .const(effects)
-    return [model?.primary, ...(model?.fallbacks ?? [])].some(
+    const model = modelRefs(
+      await openclawJson.read((c) => c.agents?.defaults?.model).const(effects),
+    )
+    return [model.primary, ...(model.fallbacks ?? [])].some(
       (r) => r?.split('/')[0] === id,
     )
   }
@@ -67,17 +69,33 @@ const llamaCpp = sdk.Dependency.optional('llama-cpp', {
 const simplexBridge = sdk.Dependency.optional(SIMPLEX_BRIDGE_ID, {
   description: {
     en_US:
-      'Optional: exchange files over SimpleX. Enable it in the Configure SimpleX action to mount the bridge file-exchange directories.',
+      'Optional: chat and exchange files over SimpleX. Enable it in the Configure SimpleX action; 7.0.2:3 or later publishes the API key OpenClaw connects with.',
   },
   metadata: {
     icon: 'https://raw.githubusercontent.com/Start9-Community/simplex-websocket-bridge-startos/master/icon.svg',
     title: 'SimpleX Websocket Bridge',
   },
-  versionRange: '>=0.3.0:0',
+  versionRange: '>=7.0.2:3',
   kind: 'running',
   healthChecks: ['websocket'],
   enabled: async ({ effects }) =>
     !!(await simplexJson.read((c) => c.enabled).const(effects)),
+})
+
+const signalBridge = sdk.Dependency.optional(SIGNAL_BRIDGE_ID, {
+  description: {
+    en_US:
+      'Optional: chat over Signal. Enable it in the Configure Signal action.',
+  },
+  metadata: {
+    icon: 'https://raw.githubusercontent.com/Start9-Community/signal-messenger-bridge-startos/master/icon.svg',
+    title: 'Signal Messenger Bridge',
+  },
+  versionRange: '>=0.101:2',
+  kind: 'running',
+  healthChecks: ['api'],
+  enabled: async ({ effects }) =>
+    !!(await signalJson.read((c) => c.enabled).const(effects)),
 })
 
 export const dependencies = sdk.Dependencies.of()
@@ -85,3 +103,4 @@ export const dependencies = sdk.Dependencies.of()
   .addDependency(vllm)
   .addDependency(llamaCpp)
   .addDependency(simplexBridge)
+  .addDependency(signalBridge)

@@ -4,7 +4,7 @@ OpenClaw runs an LLM of your choosing. On its own it's a chat agent with no acce
 
 ## Documentation
 
-- [Messaging channels](https://docs.openclaw.ai/channels) — connecting Telegram, WhatsApp, SimpleX, and other chat platforms to your agent.
+- [Messaging channels](https://docs.openclaw.ai/channels) — connecting Telegram, WhatsApp, SimpleX, Signal, and other chat platforms to your agent.
 - [Personality and identity](https://docs.openclaw.ai/pi) — shaping how your agent behaves through the workspace files (SOUL, IDENTITY, MEMORY).
 - [Tools](https://docs.openclaw.ai/tools) — the toolset the agent can call.
 - [Models](https://docs.openclaw.ai/models) — supported LLM providers and how model selection and fallback work.
@@ -14,7 +14,7 @@ OpenClaw runs an LLM of your choosing. On its own it's a chat agent with no acce
 
 - **The OpenClaw Gateway**, served over the **Web UI** interface — a browser-based control panel and WebChat where you talk to your agent.
 - **`start-cli` bundled in the container**, so once you authenticate the package (see _Login to StartOS_ below) the agent can manage your StartOS server directly: read service status, install or remove packages, send notifications, and so on.
-- **Workspace files preserved across upgrades.** SOUL, IDENTITY, and MEMORY live on the package's `main` volume; MEMORY is preserved on updates while the others are kept in sync with package defaults. A daily heartbeat refreshes the server snapshot in MEMORY; add your own heartbeat checklist as monitor scratch (`openclaw cron scratch`) rather than editing the package's prompt.
+- **Workspace files preserved across upgrades.** SOUL, IDENTITY, and MEMORY live on the package's `main` volume; MEMORY is preserved on updates while the others are kept in sync with package defaults. A daily automation refreshes the server snapshot in MEMORY; you can edit or remove it under Automations in the Web UI.
 - **A persistent server snapshot in MEMORY.md** captured on each startup so the agent has fresh context about the host it's running on.
 
 ## Getting set up
@@ -22,7 +22,7 @@ OpenClaw runs an LLM of your choosing. On its own it's a chat agent with no acce
 1. Open OpenClaw's **Dashboard** tab. On a fresh install you'll see two critical tasks waiting: **Set Password** and **Configure AI Provider**. Complete them in either order — both are required before you can use the gateway.
 2. Run **Set Password**. The action generates a 22-character password and shows it once, masked and copyable; save it now in your password manager — you'll need it to log in to the Web UI. (The action becomes **Reset Password** after a password is set.)
 3. Run **Configure AI Provider** and pick your primary backend:
-   - **Cloud** — Anthropic (Claude), OpenAI (GPT), Google (Gemini), or xAI (Grok): choose a default model (or type any id into the **Custom Model** field) and paste the provider's API key.
+   - **Cloud** — Anthropic (Claude), OpenAI (GPT), Google (Gemini), or xAI (Grok): choose a default model (or type any id into the **Custom Model** field) and paste the provider's API key. Ollama (cloud) takes a model id from the Ollama Cloud catalog and an Ollama API key.
    - **Local** — Ollama, vLLM, or llama.cpp running on your StartOS server: enter the served model id. Selecting one adds it as a dependency (install it from the Marketplace if you haven't) and wires it automatically — no cloud key needed, and prompts stay on your server.
 
    Optionally add a fallback provider, used automatically when the primary is rate-limited or unavailable. Change the model anytime from Web UI chat with the `/model` command.
@@ -40,11 +40,13 @@ The Web UI is the OpenClaw Gateway control panel and WebChat. You'll land in a c
 
 OpenClaw can listen on several messaging platforms in addition to the Web UI. Three are wired up as StartOS actions; the rest are configured through the upstream channels documentation.
 
-- **Connect Telegram** — paste a bot token from [@BotFather](https://t.me/BotFather), pick a DM policy (Pairing approves new senders with a one-time code, Open accepts anyone), and restart the service for the change to take effect. After that, DM the bot to chat with your agent.
+- **Connect Telegram** — paste a bot token from [@BotFather](https://t.me/BotFather), pick a DM policy (Pairing approves new senders with a one-time code, Open accepts anyone), and restart the service for the change to take effect. After that, DM the bot to chat with your agent. To change only the DM policy later, leave the token field blank and the current token is kept.
 - **Connect WhatsApp** — pick a DM policy (Allowlist with comma-separated phone numbers in international format, or Open) and run the action; it returns a QR code. Scan it from WhatsApp under **Settings → Linked Devices → Link a Device**. The service must be running to run this action.
-- **Configure SimpleX** — chat with your agent over [SimpleX](https://simplex.chat), a messenger with no user identifiers. This one needs a companion service: install **SimpleX Websocket Bridge** from the Marketplace (Community Registry) first and make sure it's running, since the bridge holds the SimpleX identity your agent talks through. Then set this action to **Enabled**, pick a DM policy (Pairing or Open), and submit. It installs the OpenClaw SimpleX plugin for you, which can take a few minutes. Setting the action to **Disabled** removes the channel and uninstalls the plugin.
+- **Configure SimpleX** — chat with your agent over [SimpleX](https://simplex.chat), a messenger with no user identifiers. This one needs a companion service: install **SimpleX Websocket Bridge** (7.0.2:3 or later) from the Marketplace (Community Registry) first and make sure it's running, since the bridge holds the SimpleX identity your agent talks through. Then stop OpenClaw, set this action to **Enabled**, pick a DM policy (Pairing or Open), submit, and start OpenClaw again. It installs the OpenClaw SimpleX plugin for you, which can take a few minutes. Setting the action to **Disabled** removes the channel and uninstalls the plugin.
 
   If a later package update needs a newer version of the OpenClaw SimpleX plugin, a task reappears on the Dashboard asking you to submit **Configure SimpleX** again; that upgrade is the only thing it does.
+
+- **Configure Signal** — chat with your agent over [Signal](https://signal.org). Install **Signal Messenger Bridge** (0.101:2 or later) from the Marketplace (Community Registry) first, make sure it's running, and link or register a Signal account with its actions; a separate number for the agent is best, since an agent on your own account ignores your own messages. Then stop OpenClaw, set this action to **Enabled**, enter that account's number, pick a DM policy (Pairing, Allowlist or Open; Allowlist takes the phone numbers allowed to message your agent), submit, and start OpenClaw again. It installs the OpenClaw Signal plugin for you, which can take a few minutes. Setting the action to **Disabled** removes the channel and uninstalls the plugin.
 
 ### Configuration actions
 
@@ -57,7 +59,7 @@ OpenClaw can listen on several messaging platforms in addition to the Web UI. Th
 
 ## Limitations
 
-- **Privacy.** With a cloud provider (Anthropic, OpenAI, Google, xAI), every prompt is forwarded to that provider — treat anything you type as visible to them. Choose a local backend (Ollama, vLLM, llama.cpp) to keep inference on your server.
+- **Privacy.** With a cloud provider (Anthropic, OpenAI, Google, xAI, Ollama Cloud), every prompt is forwarded to that provider — treat anything you type as visible to them. Choose a local backend (Ollama, vLLM, llama.cpp) to keep inference on your server.
 - **Destructive capability.** Once **Login to StartOS** is complete the agent can run commands that uninstall services, change configuration, or render the server unusable. There is no built-in confirmation step; if you want a guardrail, don't run Login to StartOS. If you already granted access, run **Revoke StartOS Access** to remove the stored authentication.
 - **Voice features and browser automation** advertised in the upstream docs are not available in this package — there is no companion app and no display attached to the container.
-- **Channels beyond Telegram, WhatsApp, and SimpleX** (Slack, Discord, Signal, Matrix, etc.) are not wired into StartOS actions. Configure them by editing the gateway configuration following the upstream channels documentation.
+- **Channels beyond Telegram, WhatsApp, SimpleX, and Signal** (Slack, Discord, Matrix, etc.) are not wired into StartOS actions. Configure them by editing the gateway configuration following the upstream channels documentation.

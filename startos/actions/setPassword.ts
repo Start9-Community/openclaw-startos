@@ -7,20 +7,26 @@ export const setPassword = sdk.Action.withoutInput(
   'set-password',
 
   async ({ effects }) => {
-    const hasPass = !!(await openclawJson
+    const stored = await openclawJson
       .read((c) => c.gateway.auth.password)
-      .const(effects))
+      .const(effects)
+    const hasPass = !!stored
 
     return {
       name: hasPass ? i18n('Reset Password') : i18n('Set Password'),
       description: hasPass
         ? i18n('Reset your OpenClaw gateway password')
         : i18n('Set the gateway password needed to log in to the Control UI'),
-      warning: hasPass
-        ? i18n(
-            'Replaces the current gateway password. The old password stops working, and the new one is shown only once.',
-          )
-        : null,
+      // A SecretRef can stop resolving, so the reset stays available over one.
+      warning: !hasPass
+        ? null
+        : typeof stored !== 'string'
+          ? i18n(
+              'Your gateway password is a SecretRef. Resetting it replaces the reference with a new plaintext password in openclaw.json.',
+            )
+          : i18n(
+              'Replaces the current gateway password. The old password stops working, and the new one is shown only once.',
+            ),
       allowedStatuses: 'any',
       group: null,
       visibility: 'enabled',

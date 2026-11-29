@@ -24,13 +24,21 @@ export const OPENCLAW_CLI_ENV = {
   OPENCLAW_STATE_DIR: '/data/.openclaw',
 }
 
+// A gateway that died uncleanly leaves its state lock behind, and OpenClaw
+// cannot tell from another PID namespace (each subcontainer has its own) that
+// the holder is gone, so it refuses to start or to touch state. StartOS runs
+// one gateway at a time, so a lock found while it is stopped is stale. Never
+// run this beside a live gateway.
+export const RECOVER_GATEWAY_LOCK = `fp=$(openclaw gateway recover-lock --json 2>/dev/null | jq -r 'select(.present).confirmation // empty' 2>/dev/null); [ -z "$fp" ] || openclaw gateway recover-lock --confirm "$fp"`
+
 // `node` because OpenClaw refuses state and plugins the gateway's uid does not
 // own; the timeout clears `exec`'s 30s SIGKILL default.
-export async function runOpenclawCli(
+function execInTemp(
   effects: T.Effects,
   name: string,
-  args: string[],
-  timeoutMs = 600_000,
+  command: [string, ...string[]],
+  timeoutMs: number,
+  env: Record<string, string>,
 ) {
   return sdk.SubContainer.withTemp(
     effects,
@@ -38,12 +46,60 @@ export async function runOpenclawCli(
     mainMounts(),
     name,
     (subc) =>
-      subc.exec(['openclaw', ...args], {
+      subc.exec(command, {
         user: 'node',
-        env: OPENCLAW_CLI_ENV,
+        env: { ...OPENCLAW_CLI_ENV, ...env },
         timeout: timeoutMs,
       }),
   )
+}
+
+/**
+ * Run the CLI beside a running gateway. Only for commands the gateway answers
+ * (`devices`, `cron`): from this PID namespace, any that reads or writes state
+ * itself (`plugins`, `doctor`) fails while the gateway holds its lock.
+ */
+export async function runOpenclawCli(
+  effects: T.Effects,
+  name: string,
+  args: string[],
+  timeoutMs = 600_000,
+  env: Record<string, string> = {},
+) {
+  return execInTemp(effects, name, ['openclaw', ...args], timeoutMs, env)
+}
+
+/** Run the CLI with the service stopped, clearing a stale gateway lock first. */
+export async function runOpenclawCliStopped(
+  effects: T.Effects,
+  name: string,
+  args: string[],
+  timeoutMs = 600_000,
+  env: Record<string, string> = {},
+) {
+  return execInTemp(
+    effects,
+    name,
+    ['sh', '-c', `${RECOVER_GATEWAY_LOCK}; exec openclaw "$@"`, 'sh', ...args],
+    timeoutMs,
+    env,
+  )
+}
+
+/**
+ * Plugin ids doctor reported as failing to load, when that is why it exited
+ * non-zero: it does so only after every repair has run. Empty otherwise.
+ */
+export function doctorPluginLoadFailures(output: string): string[] {
+  const plain = output.replace(/\x1b\[[0-9;]*m/g, '')
+  if (!plain.includes('Doctor finished with plugin load errors')) return []
+  return [
+    ...new Set(
+      [...plain.matchAll(/\[plugins\] (\S+) failed during load/g)].map(
+        (m) => m[1],
+      ),
+    ),
+  ]
 }
 
 const credentialsSchema = z.object({ apiKey: z.string() })
@@ -84,8 +140,9 @@ export async function readDependencyApiKey(
   }
 }
 
-// Sent verbatim as the heartbeat turn's user message; scratch is appended when set.
-export const HEARTBEAT_PROMPT = `Refresh the 3 most dynamic subsections of the Server State Snapshot in MEMORY.md. Run these commands, then update **only** the corresponding subsections below \`## Server State Snapshot\`. Preserve all other subsections and content in MEMORY.md.
+// The daily snapshot automation's message, unchanged from the heartbeat prompt
+// it replaces.
+export const SNAPSHOT_PROMPT = `Refresh the 3 most dynamic subsections of the Server State Snapshot in MEMORY.md. Run these commands, then update **only** the corresponding subsections below \`## Server State Snapshot\`. Preserve all other subsections and content in MEMORY.md.
 
 1. \`start-cli server metrics\` — update \`### Server Metrics\`
 2. \`start-cli package list\` — update \`### Package List\`

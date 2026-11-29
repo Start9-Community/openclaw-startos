@@ -34,10 +34,14 @@ verified, tried, and decided belongs in the commit message and the PR body.
 
 ## This repo
 
+- **Never model an `openclaw.json` key narrower than OpenClaw does.** Every `merge` re-parses the file through the shape, and a known key whose value fails its schema is deleted on the next write (unknown keys survive). Credential fields are `secretInputSchema`, so SecretRefs pass through.
 - **Keep anything derived from `openclaw.json` reactive.** OpenClaw rewrites the file at runtime (`/model` in chat changes `agents.defaults.model`), so an action is never its only writer.
 - **Never move `auth-profiles.json` into `.openclaw/agents/<id>/agent/`.** Doctor archives a file of that name there, and the gateway then refuses an agent whose SQLite store is empty.
 - **Don't reintroduce `dangerouslyDisableDeviceAuth` or `allowInsecureAuth`.** Upstream retired them and doctor strips them; `approve-devices` is how a browser gets past "Approve this browser".
 - **Keep `gateway.trustedProxies` derived from the bridge address in `main.ts`.** A hard-coded value breaks when the address moves, and OpenClaw then answers the whole UI with `403 proxy_attribution_required`.
 - **Raise the `login-to-os` task only from `installTasks`, as `optional`, and keep `--allow-unconfigured` on the gateway.** The task grants root-equivalent server control, and a task raised from `main` returns on every start after the owner dismisses it; the flag is what lets the UI start and show what is missing.
 - **Don't turn `dangerouslyAllowHostHeaderOriginFallback` back on.** `main.ts` writes the `ui` interface's origins to `allowedOrigins`; a missing origin belongs in that list.
+- **Don't write `agents.defaults.heartbeat`.** OpenClaw 2026.11 retired it and rejects the whole config over the key; the daily snapshot is an automation (`snapshotAutomation.ts`).
+- **A channel behind a gated bridge dials `bridge-proxy` on loopback, never the bridge address.** StartOS answers the bridge address with `401` without the key the proxy adds; a new one is a `GatedBridge` and a route in `main.ts`.
+- **Run `openclaw plugins` or `doctor` only with the service stopped, through `runOpenclawCliStopped`.** Each subcontainer has its own PID namespace, and from another one OpenClaw refuses to touch state while the gateway holds its lock; `devices` and `cron` go through the gateway and work beside it.
 - **`configureSynapse.ts` is unfinished and not registered in `actions/index.ts`.** Don't document or enable it without testing.

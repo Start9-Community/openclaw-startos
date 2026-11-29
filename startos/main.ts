@@ -6,10 +6,20 @@ import { startCliConfigYaml } from './fileModels/startCliConfig.yaml'
 import { i18n } from './i18n'
 import { uiHostId, uiInterfaceId } from './interfaces'
 import { sdk } from './sdk'
-import { mainMounts, uiPort } from './utils'
-import { watchSimplexAddress, withSimplexMounts } from './simplex'
+import { mainMounts, RECOVER_GATEWAY_LOCK, uiPort } from './utils'
+import { simplexProxyRoute, withSimplexMounts } from './simplex'
+import { signalProxyRoute, withSignalMounts } from './signal'
+import { requestSignalPluginUpgrade } from './actions/configureSignal'
+import { ensureSnapshotAutomation } from './snapshotAutomation'
 import { requestSimplexPluginUpgrade } from './actions/configureSimplex'
 import { refreshLocalBackends } from './localBackends'
+import {
+  BRIDGE_PROXY_ID,
+  BridgeProxyRoute,
+  bridgeProxyExec,
+  bridgeProxyReady,
+  withBridgeProxyAssets,
+} from './bridgeProxy'
 
 // Maps each provider's auth-profile id to the env var OpenClaw reads its API
 // key from. Keep in sync with MANAGED_PROVIDERS in configureApiCredentials.ts.
@@ -18,6 +28,7 @@ const providerKeyEnvVar: Record<string, string> = {
   openai: 'OPENAI_API_KEY',
   google: 'GEMINI_API_KEY',
   xai: 'XAI_API_KEY',
+  'ollama-cloud': 'OLLAMA_API_KEY',
 }
 
 export const main = sdk.setupMain(async ({ effects }) => {
@@ -89,17 +100,21 @@ export const main = sdk.setupMain(async ({ effects }) => {
 
   // Base volume mount, then let each optional integration append its own mounts
   // when enabled (each returns mounts unchanged when disabled).
-  const mountIntegrations = [withSimplexMounts]
+  const mountIntegrations = [withSimplexMounts, withSignalMounts]
   let mounts = mainMounts()
   for (const appendMounts of mountIntegrations) {
     mounts = await appendMounts(effects, mounts)
   }
 
-  // Let each optional integration set up watchers for its dependencies.
-  const addressWatchers = [watchSimplexAddress]
-  for (const watch of addressWatchers) {
-    await watch(effects)
+  // Each optional integration routes its gated bridge through the loopback
+  // proxy. No routes, no proxy.
+  const routeIntegrations = [simplexProxyRoute, signalProxyRoute]
+  const proxyRoutes: BridgeProxyRoute[] = []
+  for (const route of routeIntegrations) {
+    const resolved = await route(effects)
+    if (resolved) proxyRoutes.push(resolved)
   }
+  if (proxyRoutes.length) mounts = withBridgeProxyAssets(mounts)
 
   const openclawSub = sdk.SubContainer.of(
     effects,
@@ -131,18 +146,29 @@ export const main = sdk.setupMain(async ({ effects }) => {
         },
         requires: [],
       })
+      .addDaemon(BRIDGE_PROXY_ID, () =>
+        proxyRoutes.length
+          ? {
+              subcontainer: openclawSub,
+              exec: bridgeProxyExec(proxyRoutes),
+              ready: {
+                display: i18n('Bridge Proxy'),
+                fn: () => bridgeProxyReady(effects, proxyRoutes),
+              },
+              requires: [],
+            }
+          : null,
+      )
+      // No `--verbose`: since 2026.9.7 it logs the event-loop sampler 50 times a second.
       .addDaemon('primary', {
         subcontainer: openclawSub,
         exec: {
+          // Clears the lock a gateway that died uncleanly left, or this one
+          // would refuse to start.
           command: [
-            'openclaw',
-            'gateway',
-            '--port',
-            uiPort.toString(),
-            '--bind',
-            'lan',
-            '--verbose',
-            '--allow-unconfigured',
+            'sh',
+            '-c',
+            `${RECOVER_GATEWAY_LOCK}; exec openclaw gateway --port ${uiPort} --bind lan --allow-unconfigured`,
           ],
           user: 'node',
           env: {
@@ -166,7 +192,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
                 }),
           gracePeriod: 40_000,
         },
-        requires: ['install-root-ca', 'chown'],
+        requires: [
+          'install-root-ca',
+          'chown',
+          ...(proxyRoutes.length ? [BRIDGE_PROXY_ID] : []),
+        ],
       })
       .addOneshot('check-simplex-plugin', {
         subcontainer: openclawSub,
@@ -174,6 +204,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
           fn: (subcontainer) =>
             requestSimplexPluginUpgrade(effects, subcontainer),
         },
+        requires: ['primary'],
+      })
+      .addOneshot('check-signal-plugin', {
+        subcontainer: openclawSub,
+        exec: {
+          fn: (subcontainer) =>
+            requestSignalPluginUpgrade(effects, subcontainer),
+        },
+        requires: ['primary'],
+      })
+      .addOneshot('snapshot-automation', {
+        subcontainer: openclawSub,
+        exec: { fn: ensureSnapshotAutomation },
         requires: ['primary'],
       })
       .addOneshot('server-state-snapshot', {

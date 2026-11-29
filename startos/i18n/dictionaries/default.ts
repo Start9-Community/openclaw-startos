@@ -41,7 +41,7 @@ const dict = {
   'llama.cpp (local)': 32,
   Disabled: 33,
   'Primary Provider': 34,
-  'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency': 35,
+  'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency': 35,
   'Fallback Provider (optional)': 36,
   'Used automatically when the primary is rate-limited or unavailable.\n- Disabled: no fallback\n- Any other choice: a backend from the same list as Primary Provider': 37,
   'Configure AI Provider': 38,
@@ -68,7 +68,7 @@ const dict = {
   'Pairing (approve code on first contact)': 53,
   'Open (anyone can DM)': 54,
   'Bot Token': 55,
-  'Telegram bot token from @BotFather. Create a bot at https://t.me/BotFather and copy the token.': 56,
+  'Telegram bot token from @BotFather. Create a bot at https://t.me/BotFather and copy the token. Leave blank to keep the current token, including a SecretRef.': 56,
   'DM Policy': 57,
   'Who can message your agent directly.\n- Pairing: a new contact gets a code on first contact and can chat once you approve it\n- Open: anyone can message your agent': 58,
   'Connect Telegram': 59,
@@ -151,6 +151,44 @@ const dict = {
   'Who can message your agent directly.\n- Allowlist: only the numbers in Allowed Phone Numbers\n- Open: anyone can message your agent': 118,
   "- Repair config and database: checks OpenClaw's configuration and state, and with Apply recommended repairs on, fixes what it finds\n- Import sessions to SQLite: imports stored session history into OpenClaw's SQLite database, or with Apply changes off, only reports what it would import": 119,
   'Replaces the current gateway password. The old password stops working, and the new one is shown only once.': 120,
+
+  // bridgeProxy.ts
+  'Bridge Proxy': 121,
+  'Bridge proxy is ready': 122,
+  'Bridge proxy is not ready': 123,
+
+  // actions/configureSimplex.ts
+  'The SimpleX Websocket Bridge has not published an API key for OpenClaw. Update it to 7.0.2:3 or later, then try again.': 124,
+
+  // SecretRef-aware credential actions
+  'Your gateway password is a SecretRef. Resetting it replaces the reference with a new plaintext password in openclaw.json.': 125,
+  'Enter the bot token from @BotFather.': 126,
+
+  // package-update migration
+  'OpenClaw migrated its state, but these plugins cannot load on this version': 127,
+  'Update or disable them (for SimpleX, set Configure SimpleX to Disabled), then update again.': 128,
+
+  // actions/configureSignal.ts
+  'Configure Signal': 129,
+  'Enable the Signal channel and configure how it handles direct messages.': 130,
+  'Enable Signal Channel': 131,
+  '- Disabled: removes the Signal channel and uninstalls the Signal plugin\n- Enabled: installs the Signal plugin, which can take a few minutes, and connects it to the Signal Messenger Bridge, which must be installed and running with a Signal account linked': 132,
+  'Signal Number': 133,
+  'The phone number of the Signal account linked in Signal Messenger Bridge, in international format.': 134,
+  'Enter the number in international format, for example +15551234567.': 135,
+  'The Signal Messenger Bridge is not reachable on the internal network. Make sure it is installed and running, then try again.': 136,
+  'The Signal Messenger Bridge has not published an API key for OpenClaw. Update it to 0.101:2 or later, then try again.': 137,
+  'Could not install the Signal plugin': 138,
+  'Submit Configure Signal to upgrade the Signal plugin': 139,
+
+  // actions/configureApiCredentials.ts
+  'Ollama (cloud)': 140,
+  'The exact model id from the Ollama Cloud catalog. Change it anytime from Web UI chat with the /model command.': 141,
+
+  // actions/configureSignal.ts (DM policy)
+  'Who can message your agent directly.\n- Pairing: a new contact gets a code on first contact and can chat once you approve it\n- Allowlist: only the numbers in Allowed Phone Numbers\n- Open: anyone can message your agent': 142,
+  'Comma-separated phone numbers in international format (e.g. +15551234567,+15559876543). Required with Allowlist; with Pairing, these numbers need no code.': 143,
+  'Enter at least one number in Allowed Phone Numbers to use the Allowlist policy.': 144,
 } as const
 
 /**

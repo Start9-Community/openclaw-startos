@@ -20,11 +20,18 @@ OpenClaw is installed into the image at build time by the official `openclaw.bot
   npm view openclaw@<version> engines.node
   ```
 
-  And the SimpleX plugin declares which OpenClaw it loads on, so raise `MIN_PLUGIN_VERSION` in `startos/actions/configureSimplex.ts` to the plugin release whose peer range admits the new OpenClaw (a startup task then asks users to re-submit Configure SimpleX):
+  And raise `SIMPLEX_PLUGIN.minVersion` in `startos/actions/configureSimplex.ts` to a SimpleX plugin release that actually loads on the new OpenClaw. **The plugin's peer range is not evidence of that:** 2.0.0 and 2.1.0 both declare `>=2026.9.3-0` yet fail on 2026.10.1, which removed the `plugin-sdk/infra-runtime` subpath they import. Check the release's SDK imports against the new core's exports instead — this prints nothing when every import resolves:
 
+  ```bash
+  plugin=2.2.0 core=2026.11.10 d=$(mktemp -d)
+  curl -sL "https://registry.npmjs.org/@dangoldbj/openclaw-simplex/-/openclaw-simplex-$plugin.tgz" | tar -xz -C "$d"
+  curl -s "https://registry.npmjs.org/openclaw/$core" | jq -r '.exports | keys[]' > "$d/exports"
+  grep -rhoE 'openclaw/plugin-sdk[a-zA-Z0-9/_-]*' "$d/package/dist" | sort -u | sed 's#^openclaw#.#' | grep -vxFf "$d/exports"
   ```
-  npm view @dangoldbj/openclaw-simplex version peerDependencies.openclaw
-  ```
+
+  Set `SIGNAL_PLUGIN.minVersion` in `startos/actions/configureSignal.ts` to the new `OPENCLAW_VERSION`: `@openclaw/signal` is released with OpenClaw and requires that release (`npm view @openclaw/signal@<version> peerDependencies.openclaw`).
+
+  The package-update migration installs that pin itself when doctor reports the plugin failing to load, then re-runs doctor, so users do not have to re-submit Configure SimpleX first. If no compatible release exists yet, hold the OpenClaw bump: the update fails doctor's plugin check and StartOS rolls it back.
 
   > [!WARNING]
   > **A `-N` suffix is a post-release correction upstream, but a _pre_-release to ExVer — never let it into the package version.**
