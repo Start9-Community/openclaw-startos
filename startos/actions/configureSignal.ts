@@ -24,7 +24,7 @@ const { InputSpec, Value, Variants } = sdk
 export const SIGNAL_PLUGIN: ChannelPlugin = {
   id: 'signal',
   name: '@openclaw/signal',
-  minVersion: '2026.11.10',
+  minVersion: '2026.12.1',
   installError: () => i18n('Could not install the Signal plugin'),
 }
 
