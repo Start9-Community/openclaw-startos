@@ -1,9 +1,9 @@
 # Pinned to a patched Node.js release by tag and digest; move both together.
-FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 
 ARG START_CLI_VERSION
 ARG GH_VERSION=2.106.0
-ARG OPENCLAW_VERSION=2026.11.10
+ARG OPENCLAW_VERSION=2026.12.2
 
 # Install dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \

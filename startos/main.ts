@@ -6,7 +6,7 @@ import { startCliConfigYaml } from './fileModels/startCliConfig.yaml'
 import { i18n } from './i18n'
 import { uiHostId, uiInterfaceId } from './interfaces'
 import { sdk } from './sdk'
-import { mainMounts, RECOVER_GATEWAY_LOCK, uiPort } from './utils'
+import { CHOWN_DATA, mainMounts, RECOVER_GATEWAY_LOCK, uiPort } from './utils'
 import { simplexProxyRoute, withSimplexMounts } from './simplex'
 import { signalProxyRoute, withSignalMounts } from './signal'
 import { requestSignalPluginUpgrade } from './actions/configureSignal'
@@ -141,7 +141,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       .addOneshot('chown', {
         subcontainer: openclawSub,
         exec: {
-          command: ['chown', '-R', 'node:node', '/data'],
+          command: CHOWN_DATA,
           user: 'root',
         },
         requires: [],
