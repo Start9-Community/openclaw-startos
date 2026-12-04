@@ -4,13 +4,13 @@ import { i18n } from './i18n'
 import { openclawJson } from './fileModels/openclaw.json'
 import { OPENCLAW_CLI_ENV, runOpenclawCliStopped } from './utils'
 
-// Channel plugins the package installs for the user (SimpleX, Signal).
+const PLUGIN_LIST_ARGS: [string, ...string[]] = ['plugins', 'list', '--json']
 
 export type ChannelPlugin = {
   id: string
   /** npm package name; installed as `npm:<name>@<minVersion>`. */
   name: string
-  /** Oldest build that loads on this OpenClaw; `plugins install` takes no ranges. */
+  /** Minimum version the package treats as up to date. */
   minVersion: string
   /** Translated lead-in for an install failure. */
   installError: () => string
@@ -37,12 +37,18 @@ export function meetsMinVersion(
   return true
 }
 
-/** A plugin's version in `plugins list --json` output; undefined if not listed. */
-function listedVersion(listStdout: string, id: string): string | undefined {
+function pluginListMeetsMinVersion(
+  list: Awaited<ReturnType<typeof runOpenclawCliStopped>>,
+  plugin: ChannelPlugin,
+): boolean | undefined {
+  if (list.exitCode !== 0) return undefined
   try {
-    const parsed = JSON.parse(listStdout || '{}')
-    const plugins = Array.isArray(parsed) ? parsed : (parsed.plugins ?? [])
-    return plugins.find((p: { id?: string }) => p?.id === id)?.version
+    const parsed = JSON.parse(String(list.stdout ?? ''))
+    const plugins = Array.isArray(parsed) ? parsed : parsed?.plugins
+    if (!Array.isArray(plugins)) return undefined
+    const version = plugins.find((p) => p?.id === plugin.id)?.version
+    if (version !== undefined && typeof version !== 'string') return undefined
+    return meetsMinVersion(version, plugin.minVersion)
   } catch {
     return undefined
   }
@@ -56,21 +62,30 @@ export async function pluginIsCurrent(
   subcontainer: SubContainer<typeof manifest>,
   plugin: ChannelPlugin,
 ): Promise<boolean | undefined> {
-  const list = await subcontainer.exec(
-    ['openclaw', 'plugins', 'list', '--json'],
-    { user: 'node', env: OPENCLAW_CLI_ENV },
+  const list = await subcontainer.exec(['openclaw', ...PLUGIN_LIST_ARGS], {
+    user: 'node',
+    env: OPENCLAW_CLI_ENV,
+  })
+  return pluginListMeetsMinVersion(list, plugin)
+}
+
+async function stoppedPluginIsCurrent(
+  effects: T.Effects,
+  plugin: ChannelPlugin,
+): Promise<boolean | undefined> {
+  const list = await runOpenclawCliStopped(
+    effects,
+    `${plugin.id}-list`,
+    PLUGIN_LIST_ARGS,
   )
-  if (list.exitCode !== 0) return undefined
-  return meetsMinVersion(
-    listedVersion(String(list.stdout || ''), plugin.id),
-    plugin.minVersion,
-  )
+  return pluginListMeetsMinVersion(list, plugin)
 }
 
 /** Install the pinned build, throwing the output tail on failure. */
 async function installPlugin(
   effects: T.Effects,
   plugin: ChannelPlugin,
+  flag: '--accept-capabilities' | '--no-enable',
 ): Promise<void> {
   // Without OPENCLAW_DEBUG the CLI reports an unexpected failure with no reason.
   const install = await runOpenclawCliStopped(
@@ -82,7 +97,7 @@ async function installPlugin(
       // `npm:` because a bare spec resolves on ClawHub only, and fails there.
       `npm:${plugin.name}@${plugin.minVersion}`,
       '--force',
-      '--accept-capabilities',
+      flag,
     ],
     undefined,
     { OPENCLAW_DEBUG: '1' },
@@ -144,29 +159,24 @@ async function repairPluginPolicy(
   }
 }
 
-/**
- * Install the plugin unless a new-enough build is present; a newer one the
- * operator installed is kept. Returns true when it installed.
- */
+/** Keep an up-to-date build and repair its policy on explicit configuration. */
 export async function ensurePlugin(
   effects: T.Effects,
   plugin: ChannelPlugin,
+): Promise<void> {
+  if (await stoppedPluginIsCurrent(effects, plugin))
+    return repairPluginPolicy(effects, plugin.id)
+  await installPlugin(effects, plugin, '--accept-capabilities')
+}
+
+/** Installs the pin if missing or outdated, preserving plugin activation policy. */
+export async function upgradePluginForUpdate(
+  effects: T.Effects,
+  plugin: ChannelPlugin,
 ): Promise<boolean> {
-  const list = await runOpenclawCliStopped(effects, `${plugin.id}-list`, [
-    'plugins',
-    'list',
-    '--json',
-  ])
-  const installed =
-    list.exitCode === 0
-      ? listedVersion(String(list.stdout || ''), plugin.id)
-      : undefined
-  if (!meetsMinVersion(installed, plugin.minVersion)) {
-    await installPlugin(effects, plugin)
-    return true
-  }
-  await repairPluginPolicy(effects, plugin.id)
-  return false
+  if ((await stoppedPluginIsCurrent(effects, plugin)) !== false) return false
+  await installPlugin(effects, plugin, '--no-enable')
+  return true
 }
 
 /** Best-effort uninstall. */

@@ -10,6 +10,7 @@ import {
   ensurePlugin,
   pluginIsCurrent,
   uninstallPlugin,
+  upgradePluginForUpdate,
 } from '../plugins'
 import {
   bridgeAddressOnce,
@@ -39,7 +40,7 @@ export async function upgradeSimplexPluginForUpdate(
   effects: T.Effects,
 ): Promise<boolean> {
   if (!(await simplexJson.read((c) => c).once())?.enabled) return false
-  return ensurePlugin(effects, SIMPLEX_PLUGIN)
+  return upgradePluginForUpdate(effects, SIMPLEX_PLUGIN)
 }
 
 /**

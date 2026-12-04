@@ -23,7 +23,7 @@ OpenClaw is installed into the image at build time by the official `openclaw.bot
   And raise `SIMPLEX_PLUGIN.minVersion` in `startos/actions/configureSimplex.ts` to a SimpleX plugin release that actually loads on the new OpenClaw. **The plugin's peer range is not evidence of that:** 2.0.0 and 2.1.0 both declare `>=2026.9.3-0` yet fail on 2026.10.1, which removed the `plugin-sdk/infra-runtime` subpath they import. Check the release's SDK imports against the new core's exports instead — this prints nothing when every import resolves:
 
   ```bash
-  plugin=2.2.0 core=2026.11.10 d=$(mktemp -d)
+  plugin=2.2.0 core=2026.12.2 d=$(mktemp -d)
   curl -sL "https://registry.npmjs.org/@dangoldbj/openclaw-simplex/-/openclaw-simplex-$plugin.tgz" | tar -xz -C "$d"
   curl -s "https://registry.npmjs.org/openclaw/$core" | jq -r '.exports | keys[]' > "$d/exports"
   grep -rhoE 'openclaw/plugin-sdk[a-zA-Z0-9/_-]*' "$d/package/dist" | sort -u | sed 's#^openclaw#.#' | grep -vxFf "$d/exports"

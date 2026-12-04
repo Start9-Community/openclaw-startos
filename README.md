@@ -62,6 +62,8 @@ Two oneshots run before the daemon, and four after it:
 | `snapshot-automation`   | After  | Adds the daily snapshot automation unless the update made it |
 | `server-state-snapshot` | After  | Writes a server inventory into the agent's memory file       |
 
+Actions and migrations that run the OpenClaw CLI with the service stopped (Configure SimpleX, Configure Signal, Repair OpenClaw, the update's doctor run) do the same chown first, so they also work on a fresh install before the service has ever started.
+
 **The gateway is started through a one-line shell wrapper** that first runs `openclaw gateway recover-lock`. A gateway that died uncleanly (crash, OOM, power loss) leaves its state lock behind, and from a new container's PID namespace OpenClaw cannot tell the holder is gone, so it would refuse to start. StartOS runs one gateway at a time, so a lock found at start is stale. The migration, Repair OpenClaw and the channel actions clear it the same way before they run the CLI.
 
 **The gateway starts unconfigured on purpose.** It is launched with the flag that allows that, so the interface comes up and shows you what is missing rather than refusing to start.
@@ -157,7 +159,11 @@ Install also raises an **`optional`** Login to StartOS task. It is raised at ins
 
 **Granting StartOS access is opt-in and deliberately not a critical task** — see the action below before running it.
 
-**Updating from an older release migrates OpenClaw's state.** The migration first points an existing SimpleX channel at the loopback proxy, then runs OpenClaw's own `doctor --fix --non-interactive` against the stopped service — the same repair OpenClaw's updater runs; coming from before 2026.9.4 it first moves the auth-profiles file out of the agent directory and imports the legacy session store. Doctor also exits non-zero when a plugin cannot load on the new OpenClaw, after its repairs have run. When that plugin is SimpleX or Signal, its channel is enabled and the installed build is behind the package's pin, the migration installs the pin and runs doctor again. Any remaining failure fails the update with doctor's output, naming the plugins when they are the cause, and StartOS rolls the service back to the data it had before the update; the Repair OpenClaw action is the manual route for anything doctor reports it cannot fix on its own.
+**Updating from an older release migrates OpenClaw's state.** The migration runs OpenClaw's own `doctor --fix --non-interactive` against the stopped service, the same repair OpenClaw's updater runs. Coming from before 2026.11.10 it first points an existing SimpleX channel at the loopback proxy; coming from before 2026.9.4 it also first moves the auth-profiles file out of the agent directory and imports the legacy session store.
+
+For each channel plugin configured through StartOS (SimpleX, Signal) whose installed build is missing or behind the package's pin, the migration installs the pin and runs doctor again. It does so when doctor fails on that plugin's load, and also after doctor passes, since doctor since 2026.12 passes with a plugin the gateway then refuses to load (SimpleX 2.0.0) and upgrades official plugins only on a best-effort basis. These installs use `--no-enable`, so a plugin disabled, denied or left off an allowlist in OpenClaw stays that way; only Configure SimpleX and Configure Signal change plugin policy. After a passing doctor run, an install error is logged rather than fatal, because OpenClaw can report one after publishing the plugin; doctor runs again regardless, and a plugin still behind its pin gets the startup check's task.
+
+Any failure of the final doctor run fails the update with doctor's output, naming the plugins when they are the cause, and StartOS rolls the service back to the data it had before the update; the Repair OpenClaw action is the manual route for anything doctor reports it cannot fix on its own.
 
 ## Actions
 
