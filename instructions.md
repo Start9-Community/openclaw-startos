@@ -55,7 +55,7 @@ OpenClaw can listen on several messaging platforms in addition to the Web UI. Th
 - **Approve Browser Pairing** — admits every browser currently waiting at **Approve this browser** on the Web UI. Run it right after your own login attempt; an approved browser keeps its access until you remove it under the Web UI's devices.
 - **Login to StartOS** — grants the agent server administration, or re-grants it if `start-cli` ever loses its session. The Dashboard offers it once after install; after that, run it from Actions when you want it.
 - **Revoke StartOS Access** — un-enrolls OpenClaw's key from your server and deletes it, cutting off server administration without uninstalling the service, and leaving no session to clean up by hand. Run _Login to StartOS_ again to grant it back.
-- **Repair OpenClaw** — with the service stopped, runs OpenClaw's built-in doctor and shows what it printed: check the configuration and database (and optionally apply its repairs), or import old session history into OpenClaw's database. Package updates run these repairs for you; reach for this only if the service refuses to start afterwards, and back up first when applying changes.
+- **Repair OpenClaw** — with the service stopped, runs OpenClaw's built-in doctor and shows what it printed: check the configuration and database (and optionally apply its repairs), or import old session history into OpenClaw's database. Package updates run these repairs for you, including OpenClaw's update repair when a configured plugin package still needs to converge; reach for this only if the service refuses to start afterwards, and back up first when applying changes.
 
 ## Limitations
 

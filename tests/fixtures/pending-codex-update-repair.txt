@@ -1,0 +1,2 @@
+[state-migrations] Plugin "codex" data/settings upgrade is unfinished: The configured plugin package is missing or has not converged. Your existing data and settings have been kept. Run "openclaw update repair", then "openclaw doctor --fix" to retry the upgrade. pluginId=codex reason="The configured plugin package is missing or has not converged." action="openclaw update repair" status=pending
+Plugin codex Doctor source must be prepared before loading
