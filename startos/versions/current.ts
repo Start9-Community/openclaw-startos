@@ -14,10 +14,11 @@ import {
   markSnapshotAutomation,
 } from '../snapshotAutomation'
 import {
-  DOCTOR_TIMEOUT_MS,
+  doctorNeedsUpdateRepair,
   doctorPluginLoadFailures,
-  runOpenclawCliStopped,
-} from '../utils'
+  updateRepairJsonFailure,
+} from '../doctorOutput'
+import { DOCTOR_TIMEOUT_MS, runOpenclawCliStopped } from '../utils'
 
 // A migration cannot submit a channel's action, so it upgrades the plugin itself.
 const pluginUpgrades: Record<string, (effects: T.Effects) => Promise<boolean>> =
@@ -27,7 +28,7 @@ const pluginUpgrades: Record<string, (effects: T.Effects) => Promise<boolean>> =
   }
 
 export const current = VersionInfo.of({
-  version: '2026.11.10:0',
+  version: '2026.11.10:1',
   releaseNotes: {
     en_US: `Updates OpenClaw from 2026.9.4 to 2026.11.10 and adds a Signal channel.
 
@@ -53,6 +54,7 @@ export const current = VersionInfo.of({
 - SecretRefs in \`openclaw.json\` (gateway password, provider API keys, Telegram bot token) are no longer stripped on restart.
 - Connect Telegram keeps the stored bot token when the field is left blank; Configure AI Provider keeps keys and model rows you added to a local backend.
 - The gateway no longer runs with \`--verbose\`, so its logs are at the normal info level.
+- Fixes updates that stopped when a configured plugin package, such as Codex, needed OpenClaw's update repair before doctor could finish.
 
 [Full upstream release notes](https://github.com/openclaw/openclaw/releases)`,
     es_ES: `Actualiza OpenClaw de 2026.9.4 a 2026.11.10 y añade un canal de Signal.
@@ -79,6 +81,7 @@ export const current = VersionInfo.of({
 - Las SecretRefs de \`openclaw.json\` (contraseña del gateway, claves de API de los proveedores, token del bot de Telegram) ya no se eliminan al reiniciar.
 - Conectar Telegram conserva el token guardado si dejas el campo en blanco; Configurar proveedor de IA conserva las claves y las filas de modelos que añadiste a un backend local.
 - El gateway ya no se ejecuta con \`--verbose\`, así que sus registros están en el nivel info normal.
+- Corrige las actualizaciones que se detenían cuando un paquete de complemento configurado, como Codex, necesitaba la reparación de actualización de OpenClaw antes de que doctor pudiera terminar.
 
 [Notas de la versión completas](https://github.com/openclaw/openclaw/releases)`,
     de_DE: `Aktualisiert OpenClaw von 2026.9.4 auf 2026.11.10 und fügt einen Signal-Kanal hinzu.
@@ -105,6 +108,7 @@ export const current = VersionInfo.of({
 - SecretRefs in \`openclaw.json\` (Gateway-Passwort, API-Schlüssel der Anbieter, Telegram-Bot-Token) werden beim Neustart nicht mehr entfernt.
 - Telegram verbinden behält das gespeicherte Bot-Token, wenn das Feld leer bleibt; KI-Anbieter konfigurieren behält Schlüssel und Modellzeilen, die Sie einem lokalen Backend hinzugefügt haben.
 - Das Gateway läuft nicht mehr mit \`--verbose\`, seine Logs liegen also auf der normalen Info-Stufe.
+- Behebt Updates, die stoppten, wenn ein konfiguriertes Plugin-Paket wie Codex vor Abschluss des Doctors die Update-Reparatur von OpenClaw benötigte.
 
 [Vollständige Release-Notes](https://github.com/openclaw/openclaw/releases)`,
     pl_PL: `Aktualizuje OpenClaw z 2026.9.4 do 2026.11.10 i dodaje kanał Signal.
@@ -131,6 +135,7 @@ export const current = VersionInfo.of({
 - Odwołania SecretRef w \`openclaw.json\` (hasło bramy, klucze API dostawców, token bota Telegram) nie są już usuwane przy restarcie.
 - Połącz Telegram zachowuje zapisany token bota, gdy pole zostanie puste; Konfiguruj dostawcę AI zachowuje klucze i wiersze modeli dodane do lokalnego backendu.
 - Brama nie działa już z opcją \`--verbose\`, więc jej logi są na zwykłym poziomie info.
+- Naprawia aktualizacje, które zatrzymywały się, gdy skonfigurowany pakiet wtyczki, taki jak Codex, wymagał naprawy aktualizacji OpenClaw przed zakończeniem działania doctor.
 
 [Pełne informacje o wydaniu](https://github.com/openclaw/openclaw/releases)`,
     fr_FR: `Met à jour OpenClaw de 2026.9.4 vers 2026.11.10 et ajoute un canal Signal.
@@ -157,6 +162,7 @@ export const current = VersionInfo.of({
 - Les SecretRefs de \`openclaw.json\` (mot de passe de la passerelle, clés d'API des fournisseurs, jeton du bot Telegram) ne sont plus supprimées au redémarrage.
 - Connecter Telegram conserve le jeton enregistré si le champ est laissé vide ; Configurer le fournisseur d'IA conserve les clés et les lignes de modèles ajoutées à un backend local.
 - La passerelle ne s'exécute plus avec \`--verbose\` : ses journaux sont au niveau info normal.
+- Corrige les mises à jour qui s'arrêtaient lorsqu'un paquet de plugin configuré, tel que Codex, nécessitait la réparation de mise à jour d'OpenClaw avant que doctor puisse terminer.
 
 [Notes de version complètes](https://github.com/openclaw/openclaw/releases)`,
   },
@@ -188,15 +194,74 @@ export const current = VersionInfo.of({
       }
 
       let result = await runDoctor()
+      let updateRepairAttempts = 0
+      const repairPendingPluginConvergence = async () => {
+        if (result.code === 0 || !doctorNeedsUpdateRepair(result.output)) return
+        updateRepairAttempts += 1
+
+        const repairArgs = [
+          'update',
+          'repair',
+          // --yes skips interactive confirmation only. Capability widening
+          // remains refused unless --accept-capabilities is explicitly passed.
+          '--yes',
+          '--no-restart',
+          '--json',
+        ]
+        let repairOutput = ''
+        let repairFailure: string | null = null
+        try {
+          const repair = await runOpenclawCliStopped(
+            effects,
+            `openclaw-update-repair-${updateRepairAttempts}`,
+            repairArgs,
+            DOCTOR_TIMEOUT_MS,
+            { OPENCLAW_SERVICE_REPAIR_POLICY: 'external' },
+          )
+          repairOutput = `${String(repair.stderr)}\n${String(repair.stdout)}`
+          if (repair.exitCode !== 0 || repair.exitSignal) {
+            repairFailure = `update repair exited ${repair.exitCode ?? repair.exitSignal}`
+          } else {
+            repairFailure = updateRepairJsonFailure(String(repair.stdout))
+          }
+        } catch (err) {
+          repairFailure = `update repair failed: ${String(err)}`
+        }
+
+        // Doctor is an additional state-health gate even when update repair
+        // throws or times out. It cannot override an incomplete repair.
+        let doctorFailure: string | null = null
+        let doctorOutput = ''
+        try {
+          result = await runDoctor()
+          doctorOutput = result.output
+        } catch (err) {
+          doctorFailure = `doctor rerun failed: ${String(err)}`
+          doctorOutput = doctorFailure
+        }
+        result.output = `openclaw ${repairArgs.join(' ')}:\n${repairOutput}\n\n${doctorOutput}`
+        if (repairFailure || doctorFailure) {
+          throw new Error(
+            `${i18n('OpenClaw could not migrate its state')} (${[repairFailure, doctorFailure].filter(Boolean).join('; ')}):\n${result.output}`,
+          )
+        }
+      }
+      await repairPendingPluginConvergence()
+
       // Doctor exits 1 for a plugin that cannot load, after its repairs ran.
       // Upgrade ours to their pins, then check again; installs come after
       // doctor so they never run against unmigrated state.
       if (result.code !== 0) {
-        let upgraded = false
+        let upgradedManagedPlugin = false
         for (const id of doctorPluginLoadFailures(result.output)) {
-          if (await pluginUpgrades[id]?.(effects)) upgraded = true
+          if (await pluginUpgrades[id]?.(effects)) upgradedManagedPlugin = true
         }
-        if (upgraded) result = await runDoctor()
+        if (upgradedManagedPlugin) {
+          result = await runDoctor()
+          // A package-managed plugin upgrade can expose a pending convergence
+          // diagnostic that was not present in the first doctor output.
+          await repairPendingPluginConvergence()
+        }
       }
       if (result.code === 0) return
 
