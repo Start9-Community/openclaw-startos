@@ -146,14 +146,9 @@ export const v_2026_11_10_0 = VersionInfo.of({
       // Read before doctor converts it.
       const hadSnapshotHeartbeat = await heartbeatHasPrompt()
 
-      // Releases since 2026.9.4 migrate the state database and retire config the
-      // gateway refuses to start on (heartbeat, Tasks).
-      await migrateWithDoctor(effects, async () => {
-        // Doctor took that heartbeat out of the config: it is the snapshot
-        // automation now, even if this run goes on to fail.
-        if (hadSnapshotHeartbeat && !(await heartbeatHasPrompt()))
-          await markSnapshotAutomation()
-      })
+      await migrateWithDoctor(effects)
+      if (hadSnapshotHeartbeat && !(await heartbeatHasPrompt()))
+        await markSnapshotAutomation()
     },
     down: IMPOSSIBLE,
   },

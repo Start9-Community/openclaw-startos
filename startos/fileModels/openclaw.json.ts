@@ -129,6 +129,7 @@ const modelsSchema = z.looseObject({
 // still has to name it.
 const pluginsSchema = z.looseObject({
   allow: z.array(z.string()).optional().catch(undefined),
+  deny: z.array(z.string()).optional().catch(undefined),
   entries: z
     .record(
       z.string(),

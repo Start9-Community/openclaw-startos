@@ -102,22 +102,6 @@ export async function runOpenclawCliStopped(
   )
 }
 
-/**
- * Plugin ids doctor reported as failing to load, when that is why it exited
- * non-zero: it does so only after every repair has run. Empty otherwise.
- */
-export function doctorPluginLoadFailures(output: string): string[] {
-  const plain = output.replace(/\x1b\[[0-9;]*m/g, '')
-  if (!plain.includes('Doctor finished with plugin load errors')) return []
-  return [
-    ...new Set(
-      [...plain.matchAll(/\[plugins\] (\S+) failed during load/g)].map(
-        (m) => m[1],
-      ),
-    ),
-  ]
-}
-
 const credentialsSchema = z.object({ apiKey: z.string() })
 
 /**

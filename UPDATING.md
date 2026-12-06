@@ -31,7 +31,7 @@ OpenClaw is installed into the image at build time by the official `openclaw.bot
 
   Set `SIGNAL_PLUGIN.minVersion` in `startos/actions/configureSignal.ts` to the new `OPENCLAW_VERSION`: `@openclaw/signal` is released with OpenClaw and requires that release (`npm view @openclaw/signal@<version> peerDependencies.openclaw`).
 
-  The package-update migration installs that pin itself when doctor reports the plugin failing to load, then re-runs doctor, so users do not have to re-submit Configure SimpleX first. If no compatible release exists yet, hold the OpenClaw bump: the update fails doctor's plugin check and StartOS rolls it back.
+  The package-update migration checks these pins after doctor finishes its state repairs and reruns doctor after any install attempt. Hold the OpenClaw bump if no compatible plugin release exists: doctor can exit successfully without loading the channel plugin.
 
   > [!WARNING]
   > **A `-N` suffix is a post-release correction upstream, but a _pre_-release to ExVer — never let it into the package version.**

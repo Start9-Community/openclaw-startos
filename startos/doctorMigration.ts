@@ -7,99 +7,118 @@ import {
   SIMPLEX_PLUGIN,
   upgradeSimplexPluginForUpdate,
 } from './actions/configureSimplex'
+import { openclawJson } from './fileModels/openclaw.json'
 import { i18n } from './i18n'
-import {
-  DOCTOR_TIMEOUT_MS,
-  doctorPluginLoadFailures,
-  runOpenclawCliStopped,
-} from './utils'
+import { pluginPolicyId } from './plugins'
+import { DOCTOR_TIMEOUT_MS, runOpenclawCliStopped } from './utils'
 
 // A migration cannot submit a channel's action, so it upgrades the plugin itself.
-const pluginUpgrades: Record<string, (effects: T.Effects) => Promise<boolean>> =
-  {
-    [SIMPLEX_PLUGIN.id]: upgradeSimplexPluginForUpdate,
-    [SIGNAL_PLUGIN.id]: upgradeSignalPluginForUpdate,
-  }
+const pluginUpgrades = {
+  [SIMPLEX_PLUGIN.id]: upgradeSimplexPluginForUpdate,
+  [SIGNAL_PLUGIN.id]: upgradeSignalPluginForUpdate,
+}
+const doctorArgs = ['doctor', '--fix', '--non-interactive']
+const isManagedPlugin = (id: string) =>
+  Object.hasOwn(pluginUpgrades, pluginPolicyId(id))
+const readPluginPolicy = () => openclawJson.read((c) => c?.plugins).once()
 
-/**
- * Upgrade the given channel plugins to their pins. Returns true when an
- * install was attempted. With `tolerateErrors` an install error is logged and
- * still counts, since OpenClaw can report one after publishing the plugin.
- */
-async function upgradePlugins(
-  effects: T.Effects,
-  ids: string[],
-  tolerateErrors: boolean,
-): Promise<boolean> {
-  let attempted = false
-  for (const id of ids) {
-    const upgrade = pluginUpgrades[id]
-    if (!upgrade) continue
-    try {
-      if (await upgrade(effects)) attempted = true
-    } catch (err) {
-      if (!tolerateErrors) throw err
-      console.warn(
-        `Could not upgrade the ${id} plugin: ${(err as Error).message}`,
-      )
-      attempted = true
-    }
-  }
-  return attempted
+type PluginPolicy = Awaited<ReturnType<typeof readPluginPolicy>>
+
+function restoreManagedMembership(before?: string[], after?: string[]) {
+  const authored = before?.filter(isManagedPlugin) ?? []
+  const current = after?.filter(isManagedPlugin) ?? []
+  if (
+    authored.length === current.length &&
+    authored.every((id, i) => id === current[i])
+  )
+    return after
+  return [...(after ?? []).filter((id) => !isManagedPlugin(id)), ...authored]
 }
 
-/**
- * Run `doctor --fix` for a package update, as upstream's updater does before
- * serving; this image's entrypoint is the bare gateway. Brings the channel
- * plugins configured through StartOS to their pins, without touching
- * OpenClaw's plugin policy, and runs doctor again after any install. Throws
- * when the final doctor run fails.
- *
- * `afterEachRun` runs after every doctor pass, even one that goes on to fail.
- */
-export async function migrateWithDoctor(
-  effects: T.Effects,
-  afterEachRun: () => Promise<void> = async () => {},
-): Promise<void> {
-  const args = ['doctor', '--fix', '--non-interactive']
-  const runDoctor = async () => {
-    const r = await runOpenclawCliStopped(
-      effects,
-      'openclaw-doctor',
-      args,
-      DOCTOR_TIMEOUT_MS,
-    )
-    await afterEachRun()
-    return {
-      code: r.exitCode ?? r.exitSignal,
-      output: `${String(r.stderr)}\n${String(r.stdout)}`,
+async function restorePluginPolicy(effects: T.Effects, before: PluginPolicy) {
+  await openclawJson.update(effects, (cfg) => {
+    if (!cfg) return null
+    const after = cfg.plugins
+    let allow = after?.allow
+    if (before?.allow?.length) {
+      const restored = restoreManagedMembership(before.allow, allow)
+      // An empty allowlist drops the restriction.
+      allow = restored?.length ? restored : before.allow
     }
-  }
+    const deny = restoreManagedMembership(before?.deny, after?.deny)
+    const entries = { ...after?.entries }
+    const keys = new Set([
+      ...Object.keys(before?.entries ?? {}),
+      ...Object.keys(entries),
+    ])
+    let changed = allow !== after?.allow || deny !== after?.deny
+    for (const id of keys) {
+      if (!isManagedPlugin(id)) continue
+      const { enabled, ...config } = entries[id] ?? {}
+      const authored = before?.entries?.[id]
+      if (enabled === authored?.enabled) continue
+      changed = true
+      if (authored || Object.keys(config).length) {
+        entries[id] = { ...config, enabled: authored?.enabled }
+      } else {
+        delete entries[id]
+      }
+    }
+    return changed ? { ...cfg, plugins: { ...after, allow, deny, entries } } : null
+  })
+}
 
-  let result = await runDoctor()
-  if (result.code !== 0) {
-    // Doctor exits 1 for a plugin that cannot load, after its repairs ran.
-    // Installs come after doctor so they never run against unmigrated state.
-    const failed = doctorPluginLoadFailures(result.output)
-    if (await upgradePlugins(effects, failed, false)) result = await runDoctor()
-  } else if (
-    // Since 2026.12 doctor passes with a plugin the gateway then refuses to
-    // load (SimpleX 2.0.0), and updates official plugins (Signal) only on a
-    // best-effort basis. A plugin left behind its pin still gets the
-    // startup check's task if this install fails.
-    await upgradePlugins(effects, Object.keys(pluginUpgrades), true)
-  ) {
-    result = await runDoctor()
-  }
-  if (result.code === 0) return
-
-  const failedPlugins = doctorPluginLoadFailures(result.output)
-  if (failedPlugins.length) {
-    throw new Error(
-      `${i18n('OpenClaw migrated its state, but these plugins cannot load on this version')}: ${failedPlugins.join(', ')}. ${i18n('Update or disable them (for SimpleX, set Configure SimpleX to Disabled), then update again.')}\n${result.output}`,
-    )
-  }
-  throw new Error(
-    `${i18n('OpenClaw could not migrate its state')} (openclaw ${args.join(' ')}, exit ${result.code}):\n${result.output}`,
+/** Migrates state without persisting Doctor's activation changes for managed plugins. */
+async function runMigrationDoctor(effects: T.Effects) {
+  const policy = await readPluginPolicy()
+  const r = await runOpenclawCliStopped(
+    effects,
+    'openclaw-doctor',
+    doctorArgs,
+    DOCTOR_TIMEOUT_MS,
   )
+  await restorePluginPolicy(effects, policy)
+  return {
+    code: r.exitCode ?? r.exitSignal,
+    output: `${String(r.stderr)}\n${String(r.stdout)}`,
+  }
+}
+
+type DoctorResult = Awaited<ReturnType<typeof runMigrationDoctor>>
+
+function reportedPluginLoadErrors({ code, output }: DoctorResult) {
+  return (
+    code === 1 &&
+    output
+      .replace(/\x1b\[[0-9;]*m/g, '')
+      .includes('Doctor finished with plugin load errors.')
+  )
+}
+
+function assertDoctorSucceeded(result: DoctorResult) {
+  if (result.code === 0) return
+  const command = `openclaw ${doctorArgs.join(' ')}, exit ${result.code}`
+  const message = reportedPluginLoadErrors(result)
+    ? `${i18n('OpenClaw migrated its state, but these plugins cannot load on this version')}. ${i18n('Update or disable them (for SimpleX, set Configure SimpleX to Disabled), then update again.')}`
+    : i18n('OpenClaw could not migrate its state')
+  throw new Error(`${message} (${command}):\n${result.output}`)
+}
+
+/** Runs the state repair required before importing legacy session stores. */
+export async function migrateStateWithDoctor(effects: T.Effects) {
+  assertDoctorSucceeded(await runMigrationDoctor(effects))
+}
+
+/** Repairs state before reconciling channel plugin pins; the last repair must pass. */
+export async function migrateWithDoctor(effects: T.Effects): Promise<void> {
+  const first = await runMigrationDoctor(effects)
+  // Doctor reports plugin load errors after its state repairs.
+  if (first.code !== 0 && !reportedPluginLoadErrors(first))
+    return assertDoctorSucceeded(first)
+
+  let attempted = false
+  for (const upgrade of Object.values(pluginUpgrades)) {
+    if (await upgrade(effects)) attempted = true
+  }
+  assertDoctorSucceeded(attempted ? await runMigrationDoctor(effects) : first)
 }

@@ -6,6 +6,10 @@ import { OPENCLAW_CLI_ENV, runOpenclawCliStopped } from './utils'
 
 const PLUGIN_LIST_ARGS: [string, ...string[]] = ['plugins', 'list', '--json']
 
+export function pluginPolicyId(id: string): string {
+  return id.trim().toLowerCase()
+}
+
 export type ChannelPlugin = {
   id: string
   /** npm package name; installed as `npm:<name>@<minVersion>`. */
@@ -116,26 +120,27 @@ async function installPlugin(
   }
 }
 
-/**
- * Enable an installed plugin and name it in a restrictive allowlist, as
- * `plugins install` would have. An absent or empty `allow` means unrestricted,
- * so no list is created.
- */
+/** Enables the explicitly configured plugin without changing other plugins' policy. */
 async function repairPluginPolicy(
   effects: T.Effects,
   id: string,
 ): Promise<void> {
   const plugins = await openclawJson.read((c) => c?.plugins).once()
   const allow = plugins?.allow
-  const needsAllow =
-    Array.isArray(allow) && allow.length > 0 && !allow.includes(id)
+  const deny = plugins?.deny
+  const nextAllow =
+    allow?.length && !allow.some((entry) => pluginPolicyId(entry) === id)
+      ? [...allow, id]
+      : allow
+  const nextDeny = deny?.filter((entry) => pluginPolicyId(entry) !== id)
   const needsEnable = plugins?.entries?.[id]?.enabled !== true
-  if (!needsAllow && !needsEnable) return
+  if (nextAllow === allow && nextDeny?.length === deny?.length && !needsEnable)
+    return
 
   await openclawJson.merge(effects, {
     plugins: {
-      // The merge replaces arrays, so write the whole list.
-      ...(needsAllow ? { allow: [...(allow as string[]), id] } : {}),
+      ...(nextAllow !== allow ? { allow: nextAllow } : {}),
+      ...(nextDeny?.length !== deny?.length ? { deny: nextDeny } : {}),
       entries: { [id]: { enabled: true } },
     },
   })
@@ -159,23 +164,30 @@ async function repairPluginPolicy(
   }
 }
 
-/** Keep an up-to-date build and repair its policy on explicit configuration. */
+/** Keep an up-to-date build and enable it on explicit configuration. */
 export async function ensurePlugin(
   effects: T.Effects,
   plugin: ChannelPlugin,
 ): Promise<void> {
-  if (await stoppedPluginIsCurrent(effects, plugin))
-    return repairPluginPolicy(effects, plugin.id)
-  await installPlugin(effects, plugin, '--accept-capabilities')
+  if (!(await stoppedPluginIsCurrent(effects, plugin)))
+    await installPlugin(effects, plugin, '--accept-capabilities')
+  await repairPluginPolicy(effects, plugin.id)
 }
 
-/** Installs the pin if missing or outdated, preserving plugin activation policy. */
+/** Whether an install was attempted without changing plugin activation policy. */
 export async function upgradePluginForUpdate(
   effects: T.Effects,
   plugin: ChannelPlugin,
 ): Promise<boolean> {
   if ((await stoppedPluginIsCurrent(effects, plugin)) !== false) return false
-  await installPlugin(effects, plugin, '--no-enable')
+  try {
+    await installPlugin(effects, plugin, '--no-enable')
+  } catch (err) {
+    console.warn(
+      `Could not upgrade the ${plugin.id} plugin: ${(err as Error).message}`,
+    )
+  }
+  // OpenClaw can report failure after publishing the plugin.
   return true
 }
 

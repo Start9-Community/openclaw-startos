@@ -1,5 +1,6 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 import { rename, rm } from 'fs/promises'
+import { migrateStateWithDoctor } from '../doctorMigration'
 import {
   authProfilesJson,
   defaultAgentId,
@@ -93,21 +94,24 @@ export const v_2026_9_4_0 = VersionInfo.of({
         force: true,
       })
 
-      for (const args of [
-        ['doctor', '--fix', '--non-interactive'],
-        ['doctor', '--session-sqlite', 'import', '--session-sqlite-all-agents'],
-      ]) {
-        const result = await runOpenclawCliStopped(
-          effects,
-          'openclaw-doctor',
-          args,
-          DOCTOR_TIMEOUT_MS,
+      await migrateStateWithDoctor(effects)
+
+      const args = [
+        'doctor',
+        '--session-sqlite',
+        'import',
+        '--session-sqlite-all-agents',
+      ]
+      const result = await runOpenclawCliStopped(
+        effects,
+        'openclaw-doctor',
+        args,
+        DOCTOR_TIMEOUT_MS,
+      )
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `${i18n('OpenClaw could not migrate its state')} (openclaw ${args.join(' ')}, exit ${result.exitCode ?? result.exitSignal}):\n${String(result.stderr)}\n${String(result.stdout)}`,
         )
-        if (result.exitCode !== 0) {
-          throw new Error(
-            `${i18n('OpenClaw could not migrate its state')} (openclaw ${args.join(' ')}, exit ${result.exitCode ?? result.exitSignal}):\n${String(result.stderr)}\n${String(result.stdout)}`,
-          )
-        }
       }
     },
     down: IMPOSSIBLE,

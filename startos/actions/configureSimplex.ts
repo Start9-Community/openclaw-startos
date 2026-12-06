@@ -34,7 +34,7 @@ export const SIMPLEX_PLUGIN: ChannelPlugin = {
 /**
  * Package-update path: a migration cannot submit Configure SimpleX, so install
  * the pinned build here when the channel is on and its plugin is behind.
- * Returns true when it installed, so the caller re-runs doctor.
+ * Returns true when installation was attempted, even if it reported an error.
  */
 export async function upgradeSimplexPluginForUpdate(
   effects: T.Effects,
