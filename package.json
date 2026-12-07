@@ -1,5 +1,8 @@
 {
   "name": "openclaw-startos",
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+  },
   "dependencies": {
     "@start9labs/start-sdk": "4.1.0"
   },
