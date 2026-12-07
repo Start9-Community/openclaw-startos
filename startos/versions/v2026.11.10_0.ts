@@ -146,9 +146,13 @@ export const v_2026_11_10_0 = VersionInfo.of({
       // Read before doctor converts it.
       const hadSnapshotHeartbeat = await heartbeatHasPrompt()
 
-      await migrateWithDoctor(effects)
-      if (hadSnapshotHeartbeat && !(await heartbeatHasPrompt()))
-        await markSnapshotAutomation()
+      await migrateWithDoctor(effects, async () => {
+        // Doctor took that heartbeat out of the config: it is the snapshot
+        // automation now, even if this run goes on to fail. A retried update
+        // would otherwise find no heartbeat and add a second snapshot job.
+        if (hadSnapshotHeartbeat && !(await heartbeatHasPrompt()))
+          await markSnapshotAutomation()
+      })
     },
     down: IMPOSSIBLE,
   },

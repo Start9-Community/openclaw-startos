@@ -64,12 +64,20 @@ async function restorePluginPolicy(effects: T.Effects, before: PluginPolicy) {
         delete entries[id]
       }
     }
-    return changed ? { ...cfg, plugins: { ...after, allow, deny, entries } } : null
+    return changed
+      ? { ...cfg, plugins: { ...after, allow, deny, entries } }
+      : null
   })
 }
 
-/** Migrates state without persisting Doctor's activation changes for managed plugins. */
-async function runMigrationDoctor(effects: T.Effects) {
+/**
+ * Migrates state without persisting Doctor's activation changes for managed
+ * plugins. `afterRun` runs after every pass, even one that goes on to fail.
+ */
+async function runMigrationDoctor(
+  effects: T.Effects,
+  afterRun?: () => Promise<void>,
+) {
   const policy = await readPluginPolicy()
   const r = await runOpenclawCliStopped(
     effects,
@@ -78,6 +86,7 @@ async function runMigrationDoctor(effects: T.Effects) {
     DOCTOR_TIMEOUT_MS,
   )
   await restorePluginPolicy(effects, policy)
+  await afterRun?.()
   return {
     code: r.exitCode ?? r.exitSignal,
     output: `${String(r.stderr)}\n${String(r.stdout)}`,
@@ -109,9 +118,16 @@ export async function migrateStateWithDoctor(effects: T.Effects) {
   assertDoctorSucceeded(await runMigrationDoctor(effects))
 }
 
-/** Repairs state before reconciling channel plugin pins; the last repair must pass. */
-export async function migrateWithDoctor(effects: T.Effects): Promise<void> {
-  const first = await runMigrationDoctor(effects)
+/**
+ * Repairs state before reconciling channel plugin pins; the last repair must
+ * pass. `afterEachDoctorRun` is for what must be recorded as soon as doctor
+ * has changed it, whether or not the migration then succeeds.
+ */
+export async function migrateWithDoctor(
+  effects: T.Effects,
+  afterEachDoctorRun?: () => Promise<void>,
+): Promise<void> {
+  const first = await runMigrationDoctor(effects, afterEachDoctorRun)
   // Doctor reports plugin load errors after its state repairs.
   if (first.code !== 0 && !reportedPluginLoadErrors(first))
     return assertDoctorSucceeded(first)
@@ -120,5 +136,7 @@ export async function migrateWithDoctor(effects: T.Effects): Promise<void> {
   for (const upgrade of Object.values(pluginUpgrades)) {
     if (await upgrade(effects)) attempted = true
   }
-  assertDoctorSucceeded(attempted ? await runMigrationDoctor(effects) : first)
+  assertDoctorSucceeded(
+    attempted ? await runMigrationDoctor(effects, afterEachDoctorRun) : first,
+  )
 }
