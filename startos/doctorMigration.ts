@@ -70,10 +70,7 @@ async function restorePluginPolicy(effects: T.Effects, before: PluginPolicy) {
   })
 }
 
-/**
- * Migrates state without persisting Doctor's activation changes for managed
- * plugins. `afterRun` runs after every pass, even one that goes on to fail.
- */
+/** Records each completed Doctor pass before restoring managed plugin policy. */
 async function runMigrationDoctor(
   effects: T.Effects,
   afterRun?: () => Promise<void>,
@@ -85,8 +82,11 @@ async function runMigrationDoctor(
     doctorArgs,
     DOCTOR_TIMEOUT_MS,
   )
-  await restorePluginPolicy(effects, policy)
-  await afterRun?.()
+  try {
+    await afterRun?.()
+  } finally {
+    await restorePluginPolicy(effects, policy)
+  }
   return {
     code: r.exitCode ?? r.exitSignal,
     output: `${String(r.stderr)}\n${String(r.stdout)}`,

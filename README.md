@@ -165,7 +165,7 @@ Once doctor finishes its state repairs, the migration checks the pins for Simple
 
 The migration preserves the authored enablement and deny entries for these plugins and their membership in a restrictive plugin allowlist. It installs with `--no-enable` and does not keep Doctor's auto-allowlist edits for these plugins. The gateway still applies OpenClaw's runtime auto-enable rules: it loads the plugin of a configured, enabled channel that a restrictive allowlist leaves out (logging "auto-enabled plugins for this runtime without writing config"), while a deny entry or `enabled: false` keeps it off. Submitting Configure SimpleX or Configure Signal as Enabled is what changes policy: it enables that plugin, adds it to a restrictive allowlist and removes it from the denylist, and touches no other plugin.
 
-Any failure of the final doctor run fails the update with doctor's output, naming the plugins when they are the cause, and StartOS rolls the service back to the data it had before the update; the Repair OpenClaw action is the manual route for anything doctor reports it cannot fix on its own.
+A final Doctor failure aborts the update with Doctor's output. StartOS rolls back to the previous package and restores the pre-update volume snapshot when one exists. Repair OpenClaw runs Doctor manually; it does not run separate recovery commands Doctor recommends.
 
 ## Actions
 
