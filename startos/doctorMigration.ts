@@ -70,26 +70,32 @@ async function restorePluginPolicy(effects: T.Effects, before: PluginPolicy) {
   })
 }
 
-/** Records each completed Doctor pass before restoring managed plugin policy. */
+/**
+ * Records each Doctor pass before restoring managed plugin policy. Both happen
+ * even when the Doctor call throws: Doctor can have finished by then.
+ */
 async function runMigrationDoctor(
   effects: T.Effects,
   afterRun?: () => Promise<void>,
 ) {
   const policy = await readPluginPolicy()
-  const r = await runOpenclawCliStopped(
-    effects,
-    'openclaw-doctor',
-    doctorArgs,
-    DOCTOR_TIMEOUT_MS,
-  )
   try {
-    await afterRun?.()
+    const r = await runOpenclawCliStopped(
+      effects,
+      'openclaw-doctor',
+      doctorArgs,
+      DOCTOR_TIMEOUT_MS,
+    )
+    return {
+      code: r.exitCode ?? r.exitSignal,
+      output: `${String(r.stderr)}\n${String(r.stdout)}`,
+    }
   } finally {
-    await restorePluginPolicy(effects, policy)
-  }
-  return {
-    code: r.exitCode ?? r.exitSignal,
-    output: `${String(r.stderr)}\n${String(r.stdout)}`,
+    try {
+      await afterRun?.()
+    } finally {
+      await restorePluginPolicy(effects, policy)
+    }
   }
 }
 
