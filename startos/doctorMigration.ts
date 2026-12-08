@@ -136,13 +136,14 @@ export async function migrateWithDoctor(
   const first = await runMigrationDoctor(effects, afterEachDoctorRun)
   // Doctor reports plugin load errors after its state repairs. Any other
   // non-zero exit fails the update here, including one where doctor names its
-  // own recovery; this is where such an outcome would be recognized. One is
-  // known and not handled: an installed plugin other than the two managed ones
-  // (seen with Codex, coming from 2026.9.4) makes doctor exit 1 with
+  // own recovery; this is where such an outcome would be recognized. One has
+  // been seen: through 2026.12.2, an installed plugin other than the two
+  // managed ones (Codex, coming from 2026.9.4) made doctor exit 1 with
   // `action="openclaw update repair" status=pending`, and only that command
-  // followed by doctor gets past it (#38). Running it from here is unsettled:
-  // what it does to plugin policy and to the managed plugins' versions, and a
-  // signal sturdier than a line of doctor's output.
+  // followed by doctor got past it (#38). 2026.12.4's doctor prints the same
+  // line and then finishes by itself. Running a recovery from here is
+  // unsettled: what it does to plugin policy and to the managed plugins'
+  // versions, and a signal sturdier than a line of doctor's output.
   if (first.code !== 0 && !reportedPluginLoadErrors(first))
     return assertDoctorSucceeded(first)
 
