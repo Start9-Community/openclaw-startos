@@ -24,6 +24,15 @@ export const OPENCLAW_CLI_ENV = {
   OPENCLAW_STATE_DIR: '/data/.openclaw',
 }
 
+// The gateway runs as `node` and needs /data to be its own. `main` runs this
+// before every start; init and actions write files as root in between.
+export const CHOWN_DATA: [string, ...string[]] = [
+  'chown',
+  '-R',
+  'node:node',
+  '/data',
+]
+
 // A gateway that died uncleanly leaves its state lock behind, and OpenClaw
 // cannot tell from another PID namespace (each subcontainer has its own) that
 // the holder is gone, so it refuses to start or to touch state. StartOS runs
@@ -39,18 +48,22 @@ function execInTemp(
   command: [string, ...string[]],
   timeoutMs: number,
   env: Record<string, string>,
+  chownFirst = false,
 ) {
   return sdk.SubContainer.withTemp(
     effects,
     { imageId: 'openclaw' },
     mainMounts(),
     name,
-    (subc) =>
-      subc.exec(command, {
+    async (subc) => {
+      if (chownFirst)
+        await subc.execFail(CHOWN_DATA, { user: 'root', timeout: timeoutMs })
+      return subc.exec(command, {
         user: 'node',
         env: { ...OPENCLAW_CLI_ENV, ...env },
         timeout: timeoutMs,
-      }),
+      })
+    },
   )
 }
 
@@ -77,29 +90,16 @@ export async function runOpenclawCliStopped(
   timeoutMs = 600_000,
   env: Record<string, string> = {},
 ) {
+  // Chowns first: before the first start nothing has, and the CLI cannot
+  // create its lock under a root-owned state dir.
   return execInTemp(
     effects,
     name,
     ['sh', '-c', `${RECOVER_GATEWAY_LOCK}; exec openclaw "$@"`, 'sh', ...args],
     timeoutMs,
     env,
+    true,
   )
-}
-
-/**
- * Plugin ids doctor reported as failing to load, when that is why it exited
- * non-zero: it does so only after every repair has run. Empty otherwise.
- */
-export function doctorPluginLoadFailures(output: string): string[] {
-  const plain = output.replace(/\x1b\[[0-9;]*m/g, '')
-  if (!plain.includes('Doctor finished with plugin load errors')) return []
-  return [
-    ...new Set(
-      [...plain.matchAll(/\[plugins\] (\S+) failed during load/g)].map(
-        (m) => m[1],
-      ),
-    ),
-  ]
 }
 
 const credentialsSchema = z.object({ apiKey: z.string() })

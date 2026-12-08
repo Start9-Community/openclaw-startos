@@ -10,6 +10,7 @@ import {
   ensurePlugin,
   pluginIsCurrent,
   uninstallPlugin,
+  upgradePluginForUpdate,
 } from '../plugins'
 import {
   SIGNAL_BRIDGE_ID,
@@ -24,7 +25,7 @@ const { InputSpec, Value, Variants } = sdk
 export const SIGNAL_PLUGIN: ChannelPlugin = {
   id: 'signal',
   name: '@openclaw/signal',
-  minVersion: '2026.11.10',
+  minVersion: '2026.12.2',
   installError: () => i18n('Could not install the Signal plugin'),
 }
 
@@ -33,7 +34,7 @@ export async function upgradeSignalPluginForUpdate(
   effects: T.Effects,
 ): Promise<boolean> {
   if (!(await signalJson.read((c) => c).once())?.enabled) return false
-  return ensurePlugin(effects, SIGNAL_PLUGIN)
+  return upgradePluginForUpdate(effects, SIGNAL_PLUGIN)
 }
 
 /** Startup check; see `requestSimplexPluginUpgrade`. */
