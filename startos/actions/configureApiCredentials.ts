@@ -94,7 +94,7 @@ const pickModel = (v: { model?: string; customModel?: string | null }) =>
 const prefillModel = (
   catalog: Record<string, string>,
   id: string | undefined,
-) => (id == null ? {} : id in catalog ? { model: id } : { customModel: id })
+) => (!id ? {} : id in catalog ? { model: id } : { customModel: id })
 
 const providerSpec = (
   models: Record<string, string>,

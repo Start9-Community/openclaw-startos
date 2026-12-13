@@ -54,7 +54,9 @@ export const connectTelegram = sdk.Action.withInput(
 
     return {
       botToken:
-        typeof telegram?.botToken === 'string' ? telegram.botToken : undefined,
+        typeof telegram?.botToken === 'string'
+          ? telegram.botToken || undefined
+          : undefined,
       dmPolicy: (telegram?.dmPolicy as 'pairing') ?? 'pairing',
     }
   },

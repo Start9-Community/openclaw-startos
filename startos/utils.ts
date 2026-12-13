@@ -9,7 +9,7 @@ export const START_CLI_VERSION = '1.1.0'
 
 export function mainMounts() {
   return sdk.Mounts.of().mountVolume({
-    volumeId: 'main',
+    volume: sdk.volumes.main,
     subpath: null,
     mountpoint: '/data',
     readonly: false,

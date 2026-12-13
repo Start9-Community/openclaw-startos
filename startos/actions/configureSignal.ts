@@ -148,7 +148,7 @@ export const configureSignal = sdk.Action.withInput(
               : stored === 'allowlist'
                 ? ('allowlist' as const)
                 : ('pairing' as const),
-          allowFrom: listedSenders(signal?.allowFrom).join(', '),
+          allowFrom: listedSenders(signal?.allowFrom).join(', ') || null,
         },
       },
     }

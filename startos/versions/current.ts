@@ -6,7 +6,7 @@ export const current = VersionInfo.of({
   releaseNotes: {
     en_US: `Updates OpenClaw from 2026.12.4 to 2026.12.10.
 
-**This update migrates OpenClaw's state database and cannot be rolled back.** Back up the service first.
+**This update migrates OpenClaw's state database and cannot be rolled back.** Back up the service first. It requires StartOS 0.4.3 or later.
 
 - Open a local web tool or dashboard as a full OpenClaw page, with a stable link in the sidebar.
 - Finishing a plugin install or sign-in from a chat recommendation card continues your original request.
@@ -17,7 +17,7 @@ export const current = VersionInfo.of({
 [Full upstream release notes](https://github.com/openclaw/openclaw/releases)`,
     es_ES: `Actualiza OpenClaw de 2026.12.4 a 2026.12.10.
 
-**Esta actualización migra la base de datos de estado de OpenClaw y no se puede revertir.** Haz primero una copia de seguridad del servicio.
+**Esta actualización migra la base de datos de estado de OpenClaw y no se puede revertir.** Haz primero una copia de seguridad del servicio. Requiere StartOS 0.4.3 o posterior.
 
 - Abre una herramienta web local o un panel como una página completa de OpenClaw, con un enlace fijo en la barra lateral.
 - Terminar la instalación de un complemento o un inicio de sesión desde una tarjeta de recomendación del chat continúa tu solicitud original.
@@ -28,7 +28,7 @@ export const current = VersionInfo.of({
 [Notas de la versión completas](https://github.com/openclaw/openclaw/releases)`,
     de_DE: `Aktualisiert OpenClaw von 2026.12.4 auf 2026.12.10.
 
-**Dieses Update migriert die Zustandsdatenbank von OpenClaw und kann nicht rückgängig gemacht werden.** Sichere den Dienst zuerst.
+**Dieses Update migriert die Zustandsdatenbank von OpenClaw und kann nicht rückgängig gemacht werden.** Sichere den Dienst zuerst. Es erfordert StartOS 0.4.3 oder neuer.
 
 - Öffne ein lokales Web-Tool oder Dashboard als vollständige OpenClaw-Seite, mit einem festen Link in der Seitenleiste.
 - Wenn du eine Plugin-Installation oder Anmeldung über eine Empfehlungskarte im Chat abschließt, wird deine ursprüngliche Anfrage fortgesetzt.
@@ -39,7 +39,7 @@ export const current = VersionInfo.of({
 [Vollständige Versionshinweise](https://github.com/openclaw/openclaw/releases)`,
     pl_PL: `Aktualizuje OpenClaw z 2026.12.4 do 2026.12.10.
 
-**Ta aktualizacja migruje bazę danych stanu OpenClaw i nie można jej cofnąć.** Najpierw wykonaj kopię zapasową usługi.
+**Ta aktualizacja migruje bazę danych stanu OpenClaw i nie można jej cofnąć.** Najpierw wykonaj kopię zapasową usługi. Wymaga StartOS 0.4.3 lub nowszego.
 
 - Otwórz lokalne narzędzie webowe lub panel jako pełną stronę OpenClaw, ze stałym linkiem na pasku bocznym.
 - Dokończenie instalacji wtyczki lub logowania z karty rekomendacji w czacie wznawia Twoją pierwotną prośbę.
@@ -50,7 +50,7 @@ export const current = VersionInfo.of({
 [Pełne informacje o wydaniu](https://github.com/openclaw/openclaw/releases)`,
     fr_FR: `Met à jour OpenClaw de 2026.12.4 vers 2026.12.10.
 
-**Cette mise à jour migre la base de données d'état d'OpenClaw et ne peut pas être annulée.** Sauvegardez d'abord le service.
+**Cette mise à jour migre la base de données d'état d'OpenClaw et ne peut pas être annulée.** Sauvegardez d'abord le service. Elle nécessite StartOS 0.4.3 ou une version ultérieure.
 
 - Ouvrez un outil web local ou un tableau de bord comme une page OpenClaw complète, avec un lien fixe dans la barre latérale.
 - Terminer l'installation d'un plugin ou une connexion depuis une carte de recommandation du chat poursuit votre demande initiale.

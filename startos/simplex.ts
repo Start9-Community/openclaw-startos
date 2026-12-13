@@ -32,7 +32,7 @@ const BRIDGE: GatedBridge = {
 /** Where the plugin finds the bridge: the proxy's loopback listener. */
 export const SIMPLEX_WS_URL = `ws://127.0.0.1:${BRIDGE.port}`
 
-/** `10.0.3.1:<port>` now, or null if the bridge isn't installed. For actions. */
+/** `startos.internal:<port>` now, or null if the bridge isn't installed. For actions. */
 export function bridgeAddressOnce(effects: T.Effects): Promise<string | null> {
   return bridgeAddress(effects, BRIDGE).once()
 }

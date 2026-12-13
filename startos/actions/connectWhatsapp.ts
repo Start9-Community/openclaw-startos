@@ -53,7 +53,7 @@ export const connectWhatsapp = sdk.Action.withInput(
 
     return {
       dmPolicy: (whatsapp?.dmPolicy as 'allowlist') ?? 'allowlist',
-      allowFrom: whatsapp?.allowFrom?.join(',') ?? '',
+      allowFrom: whatsapp?.allowFrom?.join(',') || null,
     }
   },
 
