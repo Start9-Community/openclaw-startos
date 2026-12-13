@@ -54,7 +54,7 @@ OpenClaw can listen on several messaging platforms in addition to the Web UI. Th
 - **Configure AI Provider** — re-run any time to switch providers, change models, rotate API keys, or add/remove a fallback. The form is pre-filled with your current provider and model; API keys are never shown, so leave a key blank to keep the one already saved.
 - **Approve Browser Pairing** — admits every browser currently waiting at **Approve this browser** on the Web UI. Run it right after your own login attempt; an approved browser keeps its access until you remove it under the Web UI's devices.
 - **Login to StartOS** — grants the agent server administration, or re-grants it if `start-cli` ever loses its session. The Dashboard offers it once after install; after that, run it from Actions when you want it.
-- **Revoke StartOS Access** — un-enrolls OpenClaw's key from your server and deletes it, cutting off server administration without uninstalling the service, and leaving no session to clean up by hand. Run _Login to StartOS_ again to grant it back.
+- **Revoke StartOS Access** — attempts to remove OpenClaw's enrollment from your server, then deletes its stored key even if the server is unreachable. OpenClaw can still chat, but it cannot administer your server. Run _Login to StartOS_ again to grant access back.
 - **Repair OpenClaw** — with the service stopped, runs OpenClaw's built-in doctor and shows what it printed: check the configuration and database (and optionally apply its repairs), or import old session history into OpenClaw's database. Package updates run these repairs for you; reach for this only if the service refuses to start afterwards, and back up first when applying changes.
 
 ## Limitations

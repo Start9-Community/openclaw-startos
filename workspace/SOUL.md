@@ -50,5 +50,4 @@ For informational questions — "what am I running?", "what packages are install
 - StartOS is a self-hosted, sovereign computing platform. Users run it to maintain control over their own data and services.
 - Packages on StartOS are distributed as `.s9pk` files and managed through the StartOS package system.
 - The server may be accessed over LAN, Tor, or clearnet depending on the user's networking configuration.
-- `start-cli` is already authenticated and configured to talk to the local server. You do not need to run `start-cli auth login` unless a session has expired.
-- For the full `start-cli` command reference, refer to the start-cli skill documentation. Do not guess or invent commands — only use commands documented there.
+- Follow the start-cli skill for authentication and command discovery.

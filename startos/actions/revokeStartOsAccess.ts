@@ -37,16 +37,11 @@ export const revokeStartOsAccess = sdk.Action.withoutInput(
       mainMounts(),
       'start-cli-revoke',
       async (subc) => {
-        // Login enrolls the key in the server's key store, which is what
-        // `auth session list` reads, so deleting the file alone strands an
-        // unnamed entry there. `auth logout` un-enrolls it, and has to run
-        // first because the request is signed with the key it de-registers.
-        // Deleting the key is the part that actually revokes access, so it
-        // stays unconditional — an unreachable host, a missing CA, or an
-        // already-revoked key can't be allowed to block it.
+        // Logout needs the key that it unenrolls.
+        // Local key removal must succeed even when the server is unreachable.
         try {
           await installRootCA(effects, subc)
-          await subc.exec(['start-cli', 'auth', 'logout'], {
+          await subc.execFail(['start-cli', 'auth', 'logout'], {
             user: 'node',
             env: { HOME: '/data' },
           })
