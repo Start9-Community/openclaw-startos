@@ -24,6 +24,7 @@ OpenClaw runs an LLM of your choosing. On its own it's a chat agent with no acce
 3. Run **Configure AI Provider** and pick your primary backend:
    - **Cloud** — Anthropic (Claude), OpenAI (GPT), Google (Gemini), or xAI (Grok): choose a default model (or type any id into the **Custom Model** field) and paste the provider's API key. Ollama (cloud) takes a model id from the Ollama Cloud catalog and an Ollama API key.
    - **Local** — Ollama, vLLM, or llama.cpp running on your StartOS server: enter the served model id. Selecting one adds it as a dependency (install it from the Marketplace if you haven't) and wires it automatically — no cloud key needed, and prompts stay on your server.
+   - **Maple** — Maple's hosted models, through the Maple Proxy service on your StartOS server: enter the model id, and leave **API Key** on **Maple Proxy** to use the key set in Maple Proxy's own **Configure** action (set it there first), or choose **Custom** to give OpenClaw a different Maple key. Also enter the model's context window, and turn on **Reasoning** and **Image Input** if the model supports them — Maple Proxy does not report these, so OpenClaw relies on what you enter. Selecting Maple adds Maple Proxy as a dependency.
 
    Optionally add a fallback provider, used automatically when the primary is rate-limited or unavailable. Change the model anytime from Web UI chat with the `/model` command.
 
@@ -59,7 +60,7 @@ OpenClaw can listen on several messaging platforms in addition to the Web UI. Th
 
 ## Limitations
 
-- **Privacy.** With a cloud provider (Anthropic, OpenAI, Google, xAI, Ollama Cloud), every prompt is forwarded to that provider — treat anything you type as visible to them. Choose a local backend (Ollama, vLLM, llama.cpp) to keep inference on your server.
+- **Privacy.** With a cloud provider (Anthropic, OpenAI, Google, xAI, Ollama Cloud), every prompt is forwarded to that provider — treat anything you type as visible to them. Maple Proxy runs on your server but forwards prompts to Maple's hosted enclaves. Choose a local backend (Ollama, vLLM, llama.cpp) to keep inference on your server.
 - **Destructive capability.** Once **Login to StartOS** is complete the agent can run commands that uninstall services, change configuration, or render the server unusable. There is no built-in confirmation step; if you want a guardrail, don't run Login to StartOS. If you already granted access, run **Revoke StartOS Access** to remove the stored authentication.
 - **Voice features and browser automation** advertised in the upstream docs are not available in this package — there is no companion app and no display attached to the container.
 - **Channels beyond Telegram, WhatsApp, SimpleX, and Signal** (Slack, Discord, Matrix, etc.) are not wired into StartOS actions. Configure them by editing the gateway configuration following the upstream channels documentation.

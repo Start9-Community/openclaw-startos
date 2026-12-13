@@ -115,21 +115,24 @@ The `start-cli` configuration is rewritten at every start with the server's curr
 
 ## Dependencies
 
-Four, all optional, and **each active only while it is selected**. All four are declared in `startos/dependencies.ts`, so their version ranges and health checks are published with the package.
+Six, all optional, and **each active only while it is selected**. All six are declared in `startos/dependencies.ts`, so their version ranges and health checks are published with the package.
 
-| Dependency               | Required             | Kind      | Version            | Health check | Why                                 |
-| ------------------------ | -------------------- | --------- | ------------------ | ------------ | ----------------------------------- |
-| Ollama                   | No — only if chosen  | `running` | `>=0.31.2:2`       | `primary`    | Local inference backend             |
-| vLLM                     | No — only if chosen  | `running` | `>=0.23.1-rc.0:13` | `primary`    | Local inference backend             |
-| llama.cpp                | No — only if chosen  | `running` | `>=11960:1`        | `primary`    | Local inference backend             |
-| SimpleX Websocket Bridge | No — only if enabled | `running` | `>=7.0.2:3`        | `websocket`  | Chat and file exchange over SimpleX |
-| Signal Messenger Bridge  | No — only if enabled | `running` | `>=0.101:2`        | `api`        | Chat over Signal                    |
+| Dependency               | Required             | Kind      | Version            | Health check  | Why                                 |
+| ------------------------ | -------------------- | --------- | ------------------ | ------------- | ----------------------------------- |
+| Ollama                   | No — only if chosen  | `running` | `>=0.31.2:2`       | `primary`     | Local inference backend             |
+| vLLM                     | No — only if chosen  | `running` | `>=0.23.1-rc.0:13` | `primary`     | Local inference backend             |
+| llama.cpp                | No — only if chosen  | `running` | `>=11960:1`        | `primary`     | Local inference backend             |
+| Maple Proxy              | No — only if chosen  | `running` | `>=0.4.2:0`        | `maple-proxy` | Maple's hosted models               |
+| SimpleX Websocket Bridge | No — only if enabled | `running` | `>=7.0.2:3`        | `websocket`   | Chat and file exchange over SimpleX |
+| Signal Messenger Bridge  | No — only if enabled | `running` | `>=0.101:2`        | `api`         | Chat over Signal                    |
 
-**The inference dependency follows the model you are actually using.** Whether each is active is derived from the primary model and its fallbacks, so selecting a local backend adds it and switching to a cloud provider drops it — including when the switch is made from inside the chat rather than through the action. Each is required to be running _and_ passing its own health check, since an unhealthy model server is the same as an absent one.
+**The inference dependency follows the model you are actually using.** Whether each is active is derived from the primary model and its fallbacks, so selecting a local backend or Maple Proxy adds it and switching to a cloud provider drops it — including when the switch is made from inside the chat rather than through the action. Each is required to be running _and_ passing its own health check, since an unhealthy model server is the same as an absent one.
 
 **A cloud provider needs no dependency at all**, only an API key and internet. That includes Ollama (cloud): OpenClaw's own `ollama-cloud` provider calls `https://ollama.com` directly, separate from the local `ollama` backend.
 
-Local backends are reached over the internal bridge, and their API key is read directly out of the backend's own published volume rather than being asked for again: the `public` volume of vLLM or llama.cpp is mounted read-only into a temporary container and its `credentials.json` read from there. llama.cpp is reached on its key-gated `api-key` host (interface `openai-api`), not on the password-protected Web UI host. Each start re-resolves every configured local backend's address and key and rewrites them in `openclaw.json` when they changed, so a moved address or rotated key heals on restart.
+Local backends are reached over the internal bridge, and their API key is read directly out of the backend's own published volume rather than being asked for again: the `public` volume of vLLM or llama.cpp is mounted read-only into a temporary container and its `credentials.json` read from there. llama.cpp is reached on its key-gated `api-key` host (interface `openai-api`), not on the password-protected Web UI host. Each start re-resolves the address and key of every configured backend of this kind and rewrites them in `openclaw.json` when they changed, so a moved address or rotated key heals on restart.
+
+**Maple Proxy is reached the same way but is not local inference**: it forwards every prompt to Maple's hosted enclaves. Its provider id in `openclaw.json` is `maple` (`maple/<model>`), on host `api-multi`, interface `api`. The proxy spends its own API key only on a request that carries none, and OpenClaw always sends one, so OpenClaw has to send a real Maple key. By default that is the proxy's own: `MAPLE_API_KEY`, read from the `store.json` on Maple Proxy's `main` volume, which is mounted read-only into a temporary container the same way, and re-read at every start. The action's **API Key** choice can replace it with a **Custom** key, which is saved as the `maple:default` profile in the auth-profiles file; while that profile exists, each start writes its key to the provider entry and leaves the proxy's alone. With neither — no key in Maple Proxy and no custom one — Maple cannot be selected. A `models.providers.maple` entry written by hand is repointed at the bridge address and, with no custom key saved, given the proxy's key on the next start.
 
 SimpleX is different in kind: enabling it mounts the bridge's file-exchange directories and its `public` volume into this container, resolves the bridge's `ws` binding (`sdk.host.getBridgeAddress`, host `main`, port 5225, plaintext leg) as a `const`, and routes it through the `bridge-proxy` daemon described under [Image and Container Runtime](#image-and-container-runtime). The channel's `wsUrl` is the fixed loopback address `ws://127.0.0.1:5225`; the update migration moves a connection an older release wrote (the bridge address, with `allowUnsafeRemoteWs`) over to it. The minimum bridge version is the first that publishes the key.
 
@@ -185,10 +188,12 @@ Generates the password for the web interface and shows it once.
 
 Chooses the backend — a cloud provider with an API key, or a local model server — plus the model and an optional fallback.
 
-- **What it changes:** the API key in the auth-profiles file, the model selection in the configuration, and for a local backend, a provider entry pointing at that service's endpoint on the internal bridge. An existing entry keeps its other model rows, and a keyless backend (Ollama, llama.cpp) keeps any key or SecretRef already set on it; the `startos` placeholder is written only when there is none.
+- **What it changes:** the API key in the auth-profiles file, the model selection in the configuration, and for a local backend or Maple Proxy, a provider entry pointing at that service's endpoint on the internal bridge. An existing entry keeps its other model rows, and a keyless backend (Ollama, llama.cpp) keeps any key or SecretRef already set on it; the `startos` placeholder is written only when there is none.
 - **Cost:** the service restarts, and the dependency set changes to match.
 - **Repeat safety:** idempotent, pre-filled with the current selection.
-- **Choosing a local backend makes that package a required dependency**; choosing a cloud provider removes it.
+- **Choosing a local backend or Maple Proxy makes that package a required dependency**; choosing a cloud provider removes it.
+- **Maple takes an API Key choice** — Maple Proxy's own key (the default) or a custom one, which like every key here is never echoed back and is kept when the field is left blank.
+- **Maple takes three more fields** — context window, reasoning, and image input — because Maple Proxy's model list reports none of them and OpenClaw does not probe a provider entry of this kind. They are written to the model's row as `contextWindow`, `reasoning`, and `image` in `input`, and pre-filled from it; a blank context window removes the key, and OpenClaw then assumes its default. Every other key on the row is kept. The local backends take no such fields: their rows carry only the model id.
 
 ### Connect Telegram
 
@@ -336,6 +341,7 @@ dependencies:
   - ollama # optional, kind: running + primary health check, only while selected
   - vllm # same
   - llama-cpp # same
+  - maple-proxy # same, health check maple-proxy; provider id `maple`
   - simplex-websocket-bridge # optional, only while the channel is enabled; >=7.0.2:3 publishes the key
   - signal-messenger-bridge # optional, only while the channel is enabled; >=0.101:2 publishes the key
 interfaces:

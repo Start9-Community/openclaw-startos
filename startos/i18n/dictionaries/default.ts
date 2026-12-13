@@ -41,7 +41,7 @@ const dict = {
   'llama.cpp (local)': 32,
   Disabled: 33,
   'Primary Provider': 34,
-  'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency': 35,
+  'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- Google (Gemini): needs a Google Gemini API key\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency\n- Maple (via Maple Proxy): the Maple Proxy service on this server, added as a dependency; uses the API key set there unless you enter another\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- OpenAI (GPT): needs an OpenAI API key\n- vLLM (local): the vLLM service on this server, added as a dependency\n- xAI (Grok): needs an xAI API key': 35,
   'Fallback Provider (optional)': 36,
   'Used automatically when the primary is rate-limited or unavailable.\n- Disabled: no fallback\n- Any other choice: a backend from the same list as Primary Provider': 37,
   'Configure AI Provider': 38,
@@ -189,6 +189,24 @@ const dict = {
   'Who can message your agent directly.\n- Pairing: a new contact gets a code on first contact and can chat once you approve it\n- Allowlist: only the numbers in Allowed Phone Numbers\n- Open: anyone can message your agent': 142,
   'Comma-separated phone numbers in international format (e.g. +15551234567,+15559876543). Required with Allowlist; with Pairing, these numbers need no code.': 143,
   'Enter at least one number in Allowed Phone Numbers to use the Allowlist policy.': 144,
+
+  // actions/configureApiCredentials.ts (Maple)
+  'Maple (via Maple Proxy)': 145,
+  'The exact model id from the Maple catalog. Change it anytime from Web UI chat with the /model command.': 146,
+  'Context Window (optional)': 147,
+  "The model's context window in tokens. Maple Proxy does not report it; leave blank to use OpenClaw's default.": 148,
+  tokens: 149,
+  Reasoning: 150,
+  'Turn on if the model can think before it answers, so OpenClaw sends your thinking level to it.': 151,
+  'Image Input': 152,
+  'Turn on if the model accepts images.': 153,
+  'Maple Proxy has no API key to use. Make sure it is installed and has a key set in its Configure action, then run Configure AI Provider again — or choose Custom and enter a key here.': 154,
+  'The Maple API key OpenClaw sends.\n- Maple Proxy: the key set in Maple Proxy, followed when it changes\n- Custom: a key you enter here': 155,
+  'Maple Proxy': 156,
+  Custom: 157,
+  'Custom API Key': 158,
+  'A Maple API key to use in place of the one set in Maple Proxy. Leave blank to keep the key already saved.': 159,
+  'Enter a Custom API Key, or choose Maple Proxy.': 160,
 } as const
 
 /**

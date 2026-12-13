@@ -5,9 +5,15 @@ import {
   ModelRow,
   modelRefs,
   openclawJson,
+  ProviderEntry,
   SecretInput,
 } from '../fileModels/openclaw.json'
-import { depApiBaseUrl, depApiKey, LOCAL_BACKENDS } from '../localBackends'
+import {
+  customKeyProfile,
+  depApiBaseUrl,
+  depApiKey,
+  LOCAL_BACKENDS,
+} from '../localBackends'
 import { i18n } from '../i18n'
 
 const { InputSpec, Value, Variants } = sdk
@@ -169,15 +175,84 @@ const llamacpp = {
   }),
 }
 
+// Maple Proxy lists model ids but not what OpenClaw budgets with, and OpenClaw
+// probes nothing on a provider entry it does not own: left unsaid, a model is
+// taken for a text-only one with OpenClaw's default context window.
+const maple = {
+  name: i18n('Maple (via Maple Proxy)'),
+  spec: InputSpec.of({
+    model: Value.text({
+      name: i18n('Default Model'),
+      description: i18n(
+        'The exact model id from the Maple catalog. Change it anytime from Web UI chat with the /model command.',
+      ),
+      required: true,
+      default: null,
+      placeholder: 'kimi-k3-1-pro',
+    }),
+    keySource: Value.union({
+      name: i18n('API Key'),
+      description: i18n(
+        'The Maple API key OpenClaw sends.\n- Maple Proxy: the key set in Maple Proxy, followed when it changes\n- Custom: a key you enter here',
+      ),
+      default: 'proxy',
+      variants: Variants.of({
+        proxy: { name: i18n('Maple Proxy'), spec: InputSpec.of({}) },
+        custom: {
+          name: i18n('Custom'),
+          spec: InputSpec.of({
+            customKey: Value.text({
+              name: i18n('Custom API Key'),
+              description: i18n(
+                'A Maple API key to use in place of the one set in Maple Proxy. Leave blank to keep the key already saved.',
+              ),
+              required: false,
+              default: null,
+              masked: true,
+              placeholder: 'maple-api-key-...',
+            }),
+          }),
+        },
+      }),
+    }),
+    contextWindow: Value.number({
+      name: i18n('Context Window (optional)'),
+      description: i18n(
+        "The model's context window in tokens. Maple Proxy does not report it; leave blank to use OpenClaw's default.",
+      ),
+      required: false,
+      default: null,
+      integer: true,
+      min: 1,
+      units: i18n('tokens'),
+      placeholder: '262144',
+    }),
+    reasoning: Value.toggle({
+      name: i18n('Reasoning'),
+      description: i18n(
+        'Turn on if the model can think before it answers, so OpenClaw sends your thinking level to it.',
+      ),
+      default: false,
+    }),
+    vision: Value.toggle({
+      name: i18n('Image Input'),
+      description: i18n('Turn on if the model accepts images.'),
+      default: false,
+    }),
+  }),
+}
+
+// In the order the form lists them: alphabetical by name.
 const allVariants = {
   anthropic,
-  openai,
   google,
-  xai,
+  'llama-cpp': llamacpp,
+  maple,
   'ollama-cloud': ollamaCloud,
   ollama,
+  openai,
   vllm,
-  'llama-cpp': llamacpp,
+  xai,
 }
 
 const primaryVariants = Variants.of(allVariants)
@@ -190,7 +265,7 @@ const inputSpec = InputSpec.of({
   primary: Value.union({
     name: i18n('Primary Provider'),
     description: i18n(
-      'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency',
+      'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- Google (Gemini): needs a Google Gemini API key\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency\n- Maple (via Maple Proxy): the Maple Proxy service on this server, added as a dependency; uses the API key set there unless you enter another\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- OpenAI (GPT): needs an OpenAI API key\n- vLLM (local): the vLLM service on this server, added as a dependency\n- xAI (Grok): needs an xAI API key',
     ),
     default: 'anthropic',
     variants: primaryVariants,
@@ -207,6 +282,8 @@ const inputSpec = InputSpec.of({
 
 // --- Prefill helpers ---
 
+type Providers = Record<string, ProviderEntry | undefined>
+
 function splitModelId(id: string | undefined) {
   if (!id) return undefined
   const i = id.indexOf('/')
@@ -215,9 +292,23 @@ function splitModelId(id: string | undefined) {
     : { provider: id.slice(0, i), model: id.slice(i + 1) }
 }
 
+// What the model fields edit, read back off a stored row. A blank context
+// window is left out: the form rejects a null prefill for it.
+const rowFields = (row: ModelRow | undefined) => ({
+  ...(typeof row?.contextWindow === 'number' && row.contextWindow > 0
+    ? { contextWindow: row.contextWindow }
+    : {}),
+  reasoning: row?.reasoning === true,
+  vision: !!row?.input?.includes('image'),
+})
+
 // Reconstruct a provider union value from a stored `provider/model` ref. Returns
 // null for an unknown/unmanaged provider so the caller can fall back.
-function prefillProvider(id: string | undefined) {
+function prefillProvider(
+  id: string | undefined,
+  providers: Providers,
+  profiles: Record<string, AuthProfile>,
+) {
   const parsed = splitModelId(id)
   if (!parsed) return null
   switch (parsed.provider) {
@@ -255,6 +346,24 @@ function prefillProvider(id: string | undefined) {
         selection: 'llama-cpp' as const,
         value: { model: parsed.model },
       }
+    case 'maple':
+      return {
+        selection: 'maple' as const,
+        value: {
+          model: parsed.model,
+          // The key itself is never echoed, only which one is in use.
+          keySource: {
+            selection:
+              profiles[customKeyProfile('maple')]?.type === 'token'
+                ? ('custom' as const)
+                : ('proxy' as const),
+            value: {},
+          },
+          ...rowFields(
+            providers.maple?.models?.find((m) => m.id === parsed.model),
+          ),
+        },
+      }
     default:
       return null
   }
@@ -264,7 +373,15 @@ function prefillProvider(id: string | undefined) {
 
 type ProviderUnion = {
   selection: string
-  value: { model?: string; customModel?: string | null; apiKey?: string | null }
+  value: {
+    model?: string
+    customModel?: string | null
+    apiKey?: string | null
+    keySource?: { selection: string; value: { customKey?: string | null } }
+    contextWindow?: number | null
+    reasoning?: boolean
+    vision?: boolean
+  }
 }
 
 // --- Action ---
@@ -295,12 +412,23 @@ export const configureApiCredentials = sdk.Action.withInput(
         .catch(() => undefined),
     )
 
+    const providers =
+      (await openclawJson
+        .read((c) => c.models?.providers)
+        .once()
+        .catch(() => undefined)) ?? {}
+    const profiles: Record<string, AuthProfile> =
+      (await authProfilesJson
+        .read((p) => p.profiles)
+        .once()
+        .catch(() => undefined)) ?? {}
+
     return {
-      primary: prefillProvider(model.primary) ?? {
+      primary: prefillProvider(model.primary, providers, profiles) ?? {
         selection: 'anthropic' as const,
         value: {},
       },
-      fallback: prefillProvider(model.fallbacks?.[0]) ?? {
+      fallback: prefillProvider(model.fallbacks?.[0], providers, profiles) ?? {
         selection: 'disabled' as const,
         value: {},
       },
@@ -355,19 +483,48 @@ export const configureApiCredentials = sdk.Action.withInput(
         return `${sel}/${pickModel(u.value)}`
       }
 
-      // Local backend — an openai-completions provider in models.providers.
+      // A backend another package serves — a provider in models.providers.
       const backend = LOCAL_BACKENDS[sel]
       const model = (u.value.model ?? '').trim()
       const onDisk = existingProviders[sel]
+      // A key of the user's own is saved as the backend's auth profile, which
+      // is also what tells the next start not to replace it with the
+      // dependency's. Blank keeps the one saved, or the one already in use.
+      const ownKey = u.value.keySource?.selection === 'custom'
+      if (backend.customKey && ownKey) {
+        const prev = existing[customKeyProfile(sel)]
+        const key =
+          (u.value.keySource?.value.customKey ?? '').trim() ||
+          (prev?.type === 'token' && prev.token) ||
+          (typeof onDisk?.apiKey === 'string' && onDisk.apiKey)
+        if (!key) {
+          throw new Error(
+            i18n('Enter a Custom API Key, or choose Maple Proxy.'),
+          )
+        }
+        profiles[customKeyProfile(sel)] = {
+          type: 'token',
+          provider: sel,
+          token: key,
+        }
+      } else if (backend.customKey) {
+        delete profiles[customKeyProfile(sel)]
+      }
+      const custom = profiles[customKeyProfile(sel)]
       // A keyless backend keeps a key (or SecretRef) the user set on it.
       const apiKey: SecretInput | null =
-        (!LOCAL_BACKENDS[sel].needsKey && onDisk?.apiKey) ||
+        (backend.customKey && custom?.type === 'token' && custom.token) ||
+        (!backend.needsKey && onDisk?.apiKey) ||
         (await depApiKey(effects, sel))
       if (!apiKey) {
         throw new Error(
-          i18n(
-            "The selected local backend's API key could not be read. Make sure it is installed, running, and up to date, then run Configure AI Provider again.",
-          ),
+          sel === 'maple'
+            ? i18n(
+                'Maple Proxy has no API key to use. Make sure it is installed and has a key set in its Configure action, then run Configure AI Provider again — or choose Custom and enter a key here.',
+              )
+            : i18n(
+                "The selected local backend's API key could not be read. Make sure it is installed, running, and up to date, then run Configure AI Provider again.",
+              ),
         )
       }
       const baseUrl = await depApiBaseUrl(effects, sel)
@@ -387,7 +544,26 @@ export const configureApiCredentials = sdk.Action.withInput(
       }
       // Overriding models.providers disables auto-discovery, so the chosen model
       // must be listed explicitly for OpenClaw to treat it as known.
-      if (model && !entry.models.some((m) => m.id === model)) {
+      const at = entry.models.findIndex((m) => m.id === model)
+      if (model && backend.modelFields) {
+        // The form owns these three keys; anything else on the row (name,
+        // cost, compat) is the user's and stays.
+        const { contextWindow: _, ...kept } =
+          at === -1 ? { id: model, name: model } : entry.models[at]
+        const row: ModelRow = {
+          ...kept,
+          input: [
+            ...(kept.input ?? ['text']).filter((i) => i !== 'image'),
+            ...(u.value.vision ? ['image'] : []),
+          ],
+          reasoning: !!u.value.reasoning,
+          ...(u.value.contextWindow
+            ? { contextWindow: u.value.contextWindow }
+            : {}),
+        }
+        if (at === -1) entry.models.push(row)
+        else entry.models[at] = row
+      } else if (model && at === -1) {
         entry.models.push({ id: model, name: model, input: ['text'] })
       }
       providers[sel] = entry

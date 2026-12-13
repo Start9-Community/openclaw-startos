@@ -8,8 +8,8 @@ import { SIMPLEX_BRIDGE_ID } from './simplex'
 
 // Reactive read: OpenClaw rewrites the model selection itself (e.g. /model in
 // chat), so the local-backend dependency tracks the active provider with no
-// explicit re-trigger needed. Keyed by the `provider/...` prefix, which is also
-// the dependency id.
+// explicit re-trigger needed. Keyed by the `provider/...` prefix, the key of
+// the backend in LOCAL_BACKENDS.
 const providerInUse =
   (id: string) =>
   async ({ effects }: { effects: T.Effects }) => {
@@ -66,6 +66,21 @@ const llamaCpp = sdk.Dependency.optional('llama-cpp', {
   enabled: providerInUse('llama-cpp'),
 })
 
+const mapleProxy = sdk.Dependency.optional('maple-proxy', {
+  description: {
+    en_US:
+      "Optional: use Maple's hosted models through Maple Proxy. Select it as your backend in the Configure AI Provider action; OpenClaw uses the API key set in Maple Proxy unless you enter another.",
+  },
+  metadata: {
+    icon: 'https://raw.githubusercontent.com/Start9-Community/maple-proxy-startos/master/icon.png',
+    title: 'Maple Proxy',
+  },
+  versionRange: '>=0.4.2:0',
+  kind: 'running',
+  healthChecks: ['maple-proxy'],
+  enabled: providerInUse('maple'),
+})
+
 const simplexBridge = sdk.Dependency.optional(SIMPLEX_BRIDGE_ID, {
   description: {
     en_US:
@@ -102,5 +117,6 @@ export const dependencies = sdk.Dependencies.of()
   .addDependency(ollama)
   .addDependency(vllm)
   .addDependency(llamaCpp)
+  .addDependency(mapleProxy)
   .addDependency(simplexBridge)
   .addDependency(signalBridge)

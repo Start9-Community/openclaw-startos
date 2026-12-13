@@ -102,18 +102,31 @@ export async function runOpenclawCliStopped(
   )
 }
 
-const credentialsSchema = z.object({ apiKey: z.string() })
+/** The JSON file, and the field in it, where a dependency keeps its API key. */
+export type DependencyKeySource = {
+  volumeId: string
+  file: string
+  field: string
+}
+
+// The key a dependency publishes for its dependents (e.g. vLLM).
+const PUBLISHED_KEY: DependencyKeySource = {
+  volumeId: 'public',
+  file: 'credentials.json',
+  field: 'apiKey',
+}
 
 /**
- * Read the API key a dependency publishes on its `public` volume (e.g. vLLM's
- * `credentials.json`). Mounts that volume into a transient subcontainer via
- * `Mounts.mountDependency` — reading a dependency's volume needs no volume of
- * our own. Returns null if unavailable (dependency not installed/running, file
- * missing, or no key).
+ * Read the API key a dependency keeps on one of its volumes — by default the
+ * one it publishes on `public` (e.g. vLLM's `credentials.json`). Mounts that
+ * volume into a transient subcontainer via `Mounts.mountDependency` — reading
+ * a dependency's volume needs no volume of our own. Returns null if
+ * unavailable (dependency not installed/running, file missing, or no key).
  */
 export async function readDependencyApiKey(
   effects: T.Effects,
   dependencyId: string,
+  source: DependencyKeySource = PUBLISHED_KEY,
 ): Promise<string | null> {
   try {
     return await sdk.SubContainer.withTemp(
@@ -121,18 +134,21 @@ export async function readDependencyApiKey(
       { imageId: 'openclaw' },
       sdk.Mounts.of().mountDependency({
         dependencyId,
-        volumeId: 'public',
+        volumeId: source.volumeId,
         subpath: null,
-        mountpoint: '/public',
+        mountpoint: '/dependency',
         readonly: true,
       }),
       `${dependencyId}-creds`,
       async (sub) => {
         const raw = await fs.readFile(
-          sub.subpath('/public/credentials.json'),
+          sub.subpath(`/dependency/${source.file}`),
           'utf8',
         )
-        return credentialsSchema.parse(JSON.parse(raw)).apiKey
+        const key = z.record(z.string(), z.unknown()).parse(JSON.parse(raw))[
+          source.field
+        ]
+        return typeof key === 'string' && key ? key : null
       },
     )
   } catch {
