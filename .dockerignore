@@ -1,9 +1,10 @@
 .git
 .gitmodules
-*.s9pk
+.startos
 node_modules/
-.DS_Store
-.vscode/
-docker-images
 javascript
 ncc-cache
+docker-images
+*.s9pk
+.DS_Store
+.vscode/

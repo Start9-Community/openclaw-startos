@@ -26,13 +26,13 @@ export type GatedBridge = {
 export type BridgeProxyRoute = {
   /** Loopback port the channel dials. */
   listen: number
-  /** The dependency's bridge address, `10.0.3.1:<port>`. */
+  /** The dependency's bridge address, `startos.internal:<port>`. */
   target: string
   /** The dependency's `credentials.json`, mounted read-only into the container. */
   credentialsFile: string
 }
 
-/** The bridge's binding over the LXC bridge (`10.0.3.1:<port>`), watchable. */
+/** The bridge's binding over the LXC bridge (`startos.internal:<port>`), watchable. */
 export function bridgeAddress(effects: T.Effects, bridge: GatedBridge) {
   return sdk.host.getBridgeAddress(effects, {
     packageId: bridge.packageId,

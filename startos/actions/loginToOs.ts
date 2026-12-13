@@ -37,7 +37,7 @@ export const loginToOs = sdk.Action.withInput(
 
   inputSpec,
 
-  async ({ effects }) => ({ masterPassword: '' }),
+  async () => ({}),
 
   async ({ effects, input }) => {
     // Get the host URL from config

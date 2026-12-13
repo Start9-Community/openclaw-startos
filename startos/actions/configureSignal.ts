@@ -25,7 +25,7 @@ const { InputSpec, Value, Variants } = sdk
 export const SIGNAL_PLUGIN: ChannelPlugin = {
   id: 'signal',
   name: '@openclaw/signal',
-  minVersion: '2026.12.4',
+  minVersion: '2026.12.10',
   installError: () => i18n('Could not install the Signal plugin'),
 }
 
@@ -148,7 +148,7 @@ export const configureSignal = sdk.Action.withInput(
               : stored === 'allowlist'
                 ? ('allowlist' as const)
                 : ('pairing' as const),
-          allowFrom: listedSenders(signal?.allowFrom).join(', '),
+          allowFrom: listedSenders(signal?.allowFrom).join(', ') || null,
         },
       },
     }

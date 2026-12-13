@@ -5,11 +5,11 @@ import { sdk } from './sdk'
 export const uiPort = 18789
 
 // start-cli release whose binary the image installs (see UPDATING.md).
-export const START_CLI_VERSION = '1.1.0'
+export const START_CLI_VERSION = '3.0.0'
 
 export function mainMounts() {
   return sdk.Mounts.of().mountVolume({
-    volumeId: 'main',
+    volume: sdk.volumes.main,
     subpath: null,
     mountpoint: '/data',
     readonly: false,

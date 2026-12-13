@@ -62,6 +62,8 @@ Two oneshots run before the daemon, and four after it:
 | `snapshot-automation`   | After  | Adds the daily snapshot automation unless the update made it |
 | `server-state-snapshot` | After  | Writes a server inventory into the agent's memory file       |
 
+The disk inventory comes from `/disks` in the public StartOS database. The snapshot requests only that subtree, not the rest of the database.
+
 Actions and migrations that run the OpenClaw CLI with the service stopped (Configure SimpleX, Configure Signal, Repair OpenClaw, the update's doctor run) do the same chown first, so they also work on a fresh install before the service has ever started.
 
 **The gateway is started through a one-line shell wrapper** that first runs `openclaw gateway recover-lock`. A gateway that died uncleanly (crash, OOM, power loss) leaves its state lock behind, and from a new container's PID namespace OpenClaw cannot tell the holder is gone, so it would refuse to start. StartOS runs one gateway at a time, so a lock found at start is stale. The migration, Repair OpenClaw and the channel actions clear it the same way before they run the CLI.
@@ -237,10 +239,9 @@ Authenticates the agent's `start-cli` against this server, using your StartOS ma
 
 ### Revoke StartOS Access
 
-Removes that session.
+Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal.
 
-- **What it changes:** the stored authentication, deleted.
-- The agent keeps working; it just cannot administer the server until you log in again.
+The agent keeps working; it just cannot administer the server until you log in again.
 
 ### Repair OpenClaw
 

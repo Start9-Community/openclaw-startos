@@ -231,7 +231,18 @@ export const main = sdk.setupMain(async ({ effects }) => {
               ['Package Stats', ['start-cli', 'package', 'stats']],
               ['Notifications', ['start-cli', 'notification', 'list']],
               ['Network Gateways', ['start-cli', 'net', 'gateway', 'list']],
-              ['Disk List', ['start-cli', 'disk', 'list']],
+              [
+                'Disk List',
+                [
+                  'start-cli',
+                  'db',
+                  'dump',
+                  '--format',
+                  'json',
+                  '--include',
+                  '/disks',
+                ],
+              ],
               ['Backup Targets', ['start-cli', 'backup', 'target', 'list']],
             ]
 

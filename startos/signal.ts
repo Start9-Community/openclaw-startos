@@ -30,7 +30,7 @@ export const SIGNAL_TRANSPORT = {
   url: `http://127.0.0.1:${BRIDGE.port}`,
 } as const
 
-/** `10.0.3.1:<port>` now, or null if the bridge isn't installed. For actions. */
+/** `startos.internal:<port>` now, or null if the bridge isn't installed. For actions. */
 export function signalBridgeAddressOnce(
   effects: T.Effects,
 ): Promise<string | null> {
