@@ -72,7 +72,7 @@ Actions and migrations that run the OpenClaw CLI with the service stopped (Confi
 
 ## Volume and Data Layout
 
-One volume, holding the agent and everything it knows.
+One volume, holding the agent and everything it knows, plus whatever shared volumes the owner grants.
 
 | Volume | Mount Point | Purpose                 |
 | ------ | ----------- | ----------------------- |
@@ -90,6 +90,28 @@ One volume, holding the agent and everything it knows.
 **`SOUL.md` and `IDENTITY.md` are re-copied from the image on every install and upgrade**, so an upstream revision of the agent's own instructions reaches an existing install. **`MEMORY.md` is not** — it is seeded once and then left alone, because it is what the agent has accumulated.
 
 **Every start rewrites one section of `MEMORY.md`**: a snapshot of the server's metrics, packages, notifications, gateways, disks, and backup targets. It is how the agent knows what it is running on — and it means the memory file contains an inventory of your server. **A daily automation refreshes the three most volatile subsections** — metrics, packages, notifications. OpenClaw 2026.11 retired heartbeat configuration: on update, doctor turns the heartbeat this package used to configure into an ordinary automation, and the migration records that in `.startos/snapshot-automation`. Where that marker is absent (a fresh install, or an update from before 2026.9.4) the `snapshot-automation` oneshot adds the automation (`openclaw cron add`, every 24h, delivered nowhere) and writes the marker; OpenClaw refuses the add until an AI provider is configured, so it happens on the first start after that. The marker is why an automation you remove stays removed.
+
+### Shared volumes
+
+The package declares `sharedVolumes: true`, so StartOS offers it under **System → Shared Volumes** and on the service's own **Shared Volumes** tab. It asks for nothing by itself: each volume the owner grants there is mounted into the gateway's container at `/mnt/volumes/<name>`, read-only or read/write as granted.
+
+| Grant      | Mount      | For the agent                                  |
+| ---------- | ---------- | ---------------------------------------------- |
+| Read/write | read/write | An ordinary folder                             |
+| Read       | read-only  | Readable; a write fails with a read-only error |
+| No Access  | none       | The folder is gone                             |
+
+**The agent learns of them from its memory and its instructions.** Every start writes a **Shared Volumes** subsection into the `MEMORY.md` snapshot listing each folder's path and access, and any granted volume that could not be mounted; `SOUL.md` tells the agent where they are and to treat them as the owner's files. OpenClaw's file tools are not confined to the workspace by default, so the agent reads and writes there with the same tools it uses everywhere else. Both the snapshot and `SOUL.md` go to the default agent's workspace only.
+
+**`/mnt/volumes/<name>` is the path other StartOS packages mount a granted volume at**, so a path means the same thing in each of them: one the agent reads here is one it can give to another service that holds the same grant.
+
+**Every agent on the gateway can reach every granted volume.** They all run in one process as one user, so StartOS cannot limit a grant to one of them. OpenClaw's own policy can keep an agent out, all or nothing: `agents.entries.<agentId>.tools.fs.workspaceOnly: true` confines that agent's file tools to its workspace (`tools.fs.workspaceOnly` does it for all of them), and because `exec` is still a shell, denying `exec` and `process` for that agent in `agents.entries.<agentId>.tools.deny` is what closes the rest. There is no per-volume setting.
+
+**They are mounted outside `/data` on purpose.** The `chown` oneshot hands everything under `/data` to `node` on every start; a shared volume holds the owner's files, used by other services too, and is never `chown`ed. Nothing is mounted inside the package's own volume, so nothing is left behind there when a volume goes away.
+
+Granting, revoking, renaming or changing the access of a volume restarts the service, because the mounts are made when its container is created; so does a volume becoming available or unavailable. A rename moves the folder. A granted volume that cannot be mounted — a network share that is offline, an external drive that is unplugged — does not stop the service: the gateway and the other volumes keep working, and the `shared-volumes` health check names what is missing.
+
+The mounts exist only in the gateway's container. Actions that run OpenClaw's CLI in a container of their own (Repair OpenClaw, the plugin installs) do not see them.
 
 ## File Models
 
@@ -271,16 +293,19 @@ Three, two of them blocking.
 
 ## Health Checks
 
-One check on the gateway, and one on the bridge proxy while SimpleX or Signal is enabled.
+One check on the gateway, one on the bridge proxy while SimpleX or Signal is enabled, and one on shared volumes while any is granted.
 
-| Check          | Displayed as    | Method                                              | Grace |
-| -------------- | --------------- | --------------------------------------------------- | ----- |
-| `primary`      | "Web Interface" | The gateway's `/healthz` answers on its own address | 40s   |
-| `bridge-proxy` | "Bridge Proxy"  | Every loopback route is listening                   | 10s   |
+| Check            | Displayed as     | Method                                                   | Grace |
+| ---------------- | ---------------- | -------------------------------------------------------- | ----- |
+| `primary`        | "Web Interface"  | The gateway's `/healthz` answers on its own address      | 40s   |
+| `bridge-proxy`   | "Bridge Proxy"   | Every loopback route is listening                        | 10s   |
+| `shared-volumes` | "Shared Volumes" | Reports the outcome of this start's shared-volume mounts | none  |
 
 **It queries the gateway over the internal bridge** using the service's own resolved address rather than a hostname, so it survives the address changing and does not depend on name resolution between containers.
 
 `bridge-proxy` reports that the proxy is listening, not that the bridge accepts the key: a `401` from the bridge shows up in the gateway log (the channel's reconnect loop), not here.
+
+`shared-volumes` succeeds listing the volumes mounted under `/mnt/volumes`, or fails listing the granted volumes that could not be. It is decided once per start and does not poll. A failure there leaves the gateway and the other volumes working; check the volume under **System → Shared Volumes**.
 
 `primary` reports that the gateway is serving. **It says nothing about the model**: a wrong API key, a rate limit, or a local backend that is running but not loaded all show a green check and an error in the chat.
 
@@ -291,6 +316,8 @@ The `main` volume is copied wholesale — `sdk.Backups.ofVolumes('main')`. That 
 **The backup contains every credential the agent holds**, in recoverable form: provider keys, the Telegram bot token, and — if StartOS access was granted — the session that administers your server. Treat it accordingly.
 
 It also contains the server snapshot written into memory, which is an inventory of what is installed on this box.
+
+**The contents of shared volumes are not in it.** They are separate backup items in StartOS; select them alongside the service to protect those files. A restored shared volume is a new volume with no grants: grant it again and it reappears under `/mnt/volumes`.
 
 A restored instance comes back configured and remembers what it knew. The `start-cli` address is rewritten to the new server on the first start, but the **session is not** — an agent restored onto a different server has to be logged in again before it can administer that one.
 
@@ -305,6 +332,7 @@ A restored instance comes back configured and remembers what it knew. The `start
 7. **A cloud provider sends your conversations to that provider.** Only a local backend keeps them on the box.
 8. **`SOUL.md` and `IDENTITY.md` are overwritten on every upgrade**; edits to them do not survive. The snapshot automation is yours to edit once it exists (`openclaw cron edit`, or Automations in the Web UI).
 9. **One agent.** The package configures the default agent only.
+10. **A shared volume is the agent's to change if you grant Read/write.** Nothing asks for confirmation before the agent edits or deletes a file there, and other services see the result. Grant Read where that is all it needs.
 
 ---
 
@@ -320,6 +348,7 @@ subcontainers:
   - openclaw-sub # gateway runs as `node`; oneshots that chown run as root
 volumes:
   main: /data # HOME and OPENCLAW_STATE_DIR both live here
+shared_volumes: /mnt/volumes/<name> # one per volume the owner grants; never chowned, not in the backup
 file_models:
   - .openclaw/openclaw.json # gateway + agent config; OpenClaw writes it too
   - .startos/auth-profiles.json # provider API keys; package-owned, not OpenClaw's agent dir
@@ -364,4 +393,5 @@ tasks:
 health_checks:
   - primary # checkWebUrl against the service's own bridge address; says nothing about the model
   - bridge-proxy # checkPortListening on each loopback route; only while SimpleX or Signal is enabled
+  - shared-volumes # outcome of this start's shared-volume mounts; only while one is granted
 ```

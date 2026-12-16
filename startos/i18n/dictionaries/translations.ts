@@ -174,6 +174,9 @@ export default {
     169: 'Cuántos tokens de contexto usa OpenClaw con este modelo; Ollama reserva memoria para esa cantidad. Deje en blanco para que OpenClaw lo detecte, hasta 32 768.',
     170: 'Cuántos tokens de contexto usa OpenClaw con este modelo; no más de los que llama.cpp le asigna al servirlo. Deje en blanco para que OpenClaw lo detecte.',
     171: 'La longitud de contexto con la que vLLM sirve este modelo, en tokens. OpenClaw no la detecta; deje en blanco para usar el valor predeterminado de OpenClaw.',
+    172: 'Volúmenes compartidos',
+    173: 'No disponibles: ${names}',
+    174: 'Disponibles para el agente en /mnt/volumes: ${names}',
   },
   de_DE: {
     0: 'Starte OpenClaw Gateway!',
@@ -348,6 +351,9 @@ export default {
     169: 'Wie viele Kontext-Tokens OpenClaw mit diesem Modell verwendet; Ollama reserviert Speicher für diese Anzahl. Leer lassen, damit OpenClaw den Wert erkennt (bis zu 32.768).',
     170: 'Wie viele Kontext-Tokens OpenClaw mit diesem Modell verwendet; höchstens so viele, wie llama.cpp für das Modell bereitstellt. Leer lassen, damit OpenClaw den Wert erkennt.',
     171: 'Die Kontextlänge in Tokens, mit der vLLM dieses Modell bereitstellt. OpenClaw erkennt sie nicht; leer lassen, um den Standardwert von OpenClaw zu verwenden.',
+    172: 'Freigegebene Volumes',
+    173: 'Nicht verfügbar: ${names}',
+    174: 'Für den Agenten unter /mnt/volumes verfügbar: ${names}',
   },
   pl_PL: {
     0: 'Uruchamianie OpenClaw Gateway!',
@@ -522,6 +528,9 @@ export default {
     169: 'Ile tokenów kontekstu OpenClaw używa z tym modelem; Ollama rezerwuje pamięć na tyle tokenów. Pozostaw puste, aby OpenClaw wykrył tę wartość (maksymalnie 32 768).',
     170: 'Ile tokenów kontekstu OpenClaw używa z tym modelem; nie więcej, niż llama.cpp udostępnia dla tego modelu. Pozostaw puste, aby OpenClaw wykrył tę wartość.',
     171: 'Długość kontekstu w tokenach, z jaką vLLM udostępnia ten model. OpenClaw jej nie wykrywa; pozostaw puste, aby użyć wartości domyślnej OpenClaw.',
+    172: 'Woluminy współdzielone',
+    173: 'Niedostępne: ${names}',
+    174: 'Dostępne dla agenta w /mnt/volumes: ${names}',
   },
   fr_FR: {
     0: 'Démarrage de OpenClaw Gateway !',
@@ -696,5 +705,8 @@ export default {
     169: "Le nombre de tokens de contexte qu'OpenClaw utilise avec ce modèle ; Ollama alloue la mémoire correspondante. Laissez vide pour qu'OpenClaw le détecte, jusqu'à 32 768.",
     170: "Le nombre de tokens de contexte qu'OpenClaw utilise avec ce modèle ; pas plus que ce que llama.cpp lui alloue. Laissez vide pour qu'OpenClaw le détecte.",
     171: "La longueur de contexte, en tokens, avec laquelle vLLM sert ce modèle. OpenClaw ne la détecte pas ; laissez vide pour utiliser la valeur par défaut d'OpenClaw.",
+    172: 'Volumes partagés',
+    173: 'Indisponibles : ${names}',
+    174: "Disponibles pour l'agent dans /mnt/volumes : ${names}",
   },
 } satisfies Record<string, LangDict>

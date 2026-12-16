@@ -220,6 +220,11 @@ const dict = {
   'How many tokens of context OpenClaw uses with this model; Ollama allocates memory for that many. Leave blank to let OpenClaw detect it, up to 32,768.': 169,
   'How many tokens of context OpenClaw uses with this model; no more than llama.cpp serves it with. Leave blank to let OpenClaw detect it.': 170,
   "The context length vLLM serves this model with, in tokens. OpenClaw does not detect it; leave blank to use OpenClaw's default.": 171,
+
+  // main.ts (shared volumes)
+  'Shared Volumes': 172,
+  'Not available: ${names}': 173,
+  'Available to the agent in /mnt/volumes: ${names}': 174,
 } as const
 
 /**

@@ -49,6 +49,15 @@ OpenClaw can listen on several messaging platforms in addition to the Web UI. Th
 
 - **Configure Signal** — chat with your agent over [Signal](https://signal.org). Install **Signal Messenger Bridge** (0.101:2 or later) from the Marketplace (Community Registry) first, make sure it's running, and link or register a Signal account with its actions; a separate number for the agent is best, since an agent on your own account ignores your own messages. Then stop OpenClaw, set this action to **Enabled**, enter that account's number, pick a DM policy (Pairing, Allowlist or Open; Allowlist takes the phone numbers allowed to message your agent), submit, and start OpenClaw again. It installs the OpenClaw Signal plugin for you, which can take a few minutes. Setting the action to **Disabled** removes the channel and uninstalls the plugin.
 
+### Shared volumes
+
+To let your agent work with files you keep outside OpenClaw — documents, a media library, a folder on an external drive or a network share — create a shared volume under **System → Shared Volumes** in StartOS, then give OpenClaw **Read** or **Read/write** access to it there or on OpenClaw's own **Shared Volumes** tab. OpenClaw restarts, and the agent finds the folder at `/mnt/volumes/<name>` and knows whether it may change it.
+
+- If you run more than one agent, all of them can reach a shared volume.
+- Grant **Read** unless the agent needs to change files. With **Read/write** it can edit and delete them without asking first, and any other service using the volume sees the result.
+- If a drive is unplugged or a network share is offline, OpenClaw keeps running and its **Shared Volumes** health check names the volume that is missing.
+- A shared volume's files are not part of OpenClaw's backup. Select the volume itself when you create a backup.
+
 ### Configuration actions
 
 - **Reset Password** — re-runs Set Password to rotate the gateway auth token. It asks you to confirm first, since the old password stops working. The new password is shown once.

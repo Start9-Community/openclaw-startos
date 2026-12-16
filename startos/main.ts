@@ -13,6 +13,7 @@ import { requestSignalPluginUpgrade } from './actions/configureSignal'
 import { ensureSnapshotAutomation } from './snapshotAutomation'
 import { requestSimplexPluginUpgrade } from './actions/configureSimplex'
 import { refreshLocalBackends } from './localBackends'
+import { mountSharedVolumes, sharedVolumesSection } from './sharedVolumes'
 import {
   BRIDGE_PROXY_ID,
   BridgeProxyRoute,
@@ -123,6 +124,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'openclaw-sub',
   )
 
+  // Folders the owner shares with the agent, mounted before anything starts.
+  const shared = await mountSharedVolumes(effects, openclawSub)
+  const sharedNames = (volumes: { name: string }[]) =>
+    volumes.map((v) => v.name).join(', ')
+
   return (
     sdk.Daemons.of(effects)
       .addOneshot('install-root-ca', {
@@ -198,6 +204,35 @@ export const main = sdk.setupMain(async ({ effects }) => {
           ...(proxyRoutes.length ? [BRIDGE_PROXY_ID] : []),
         ],
       })
+      // Present only while a volume is granted. Decided once per start: a
+      // volume coming or going re-runs main.
+      .addHealthCheck('shared-volumes', () =>
+        shared.mounted.length + shared.unavailable.length
+          ? {
+              ready: {
+                display: i18n('Shared Volumes'),
+                gracePeriod: 0,
+                trigger: sdk.trigger.onceTrigger,
+                fn: () =>
+                  shared.unavailable.length
+                    ? {
+                        result: 'failure' as const,
+                        message: i18n('Not available: ${names}', {
+                          names: sharedNames(shared.unavailable),
+                        }),
+                      }
+                    : {
+                        result: 'success' as const,
+                        message: i18n(
+                          'Available to the agent in /mnt/volumes: ${names}',
+                          { names: sharedNames(shared.mounted) },
+                        ),
+                      },
+              },
+              requires: [],
+            }
+          : null,
+      )
       .addOneshot('check-simplex-plugin', {
         subcontainer: openclawSub,
         exec: {
@@ -255,6 +290,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
                   : `_Command failed (exit ${result.exitCode}): ${String(result.stderr).trim()}_`
               sections.push(`### ${label}\n\n\`\`\`\n${output}\n\`\`\``)
             }
+
+            sections.push(sharedVolumesSection(shared))
 
             const stateBlock =
               '## Server State Snapshot\n\n' +

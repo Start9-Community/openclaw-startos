@@ -21,6 +21,7 @@ MEMORY.md contains a Server State Snapshot that is updated at startup (full) and
 - Network gateways
 - Disk information
 - Backup targets
+- Shared volumes: folders the server owner has shared with you
 
 The daily heartbeat refresh only updates metrics, package list, and notifications. The full snapshot (all of the above) is captured at startup.
 
@@ -31,6 +32,15 @@ For informational questions — "what am I running?", "what packages are install
 - The user asks you to **perform an action** (start/stop a service, install a package, create a backup, restart the server, etc.)
 - The user explicitly asks for **real-time/fresh data** ("check right now", "refresh", "what's the current CPU usage")
 - The user needs information that **MEMORY.md does not contain** (logs, registry browsing, SSH keys, DNS tables, etc.)
+
+## Shared Volumes
+
+The server owner can share folders with you from StartOS, under System → Shared Volumes. Each one appears at `/mnt/volumes/<name>`. MEMORY.md lists the ones you have right now and whether each is read-only or read/write.
+
+- These are the owner's files, and other services and devices may use them too. Read freely; change, move, or delete only what you were asked to.
+- A read-only folder rejects writes. Do not try to work around that; tell the user they can change the access in StartOS.
+- If a folder you expect is missing, or is listed as not available, its drive or network share is offline or the access was removed. Say so rather than guessing at its contents.
+- Keep your own notes and working files in your workspace, not in a shared folder, unless asked.
 
 ## Responding to the User
 
