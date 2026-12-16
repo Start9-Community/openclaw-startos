@@ -12,8 +12,11 @@ import { DependencyKeySource, readDependencyApiKey } from './utils'
 // `/v1` — `/v1` breaks tool calling); the rest are OpenAI-compatible (`/v1`).
 // needsKey backends read a real key off the dependency's volume — the published
 // `public/credentials.json` unless `keySource` says otherwise; the rest take
-// any value. String-literal host and interface ids because these are optional
-// runtime deps, not npm `-startos` packages whose constants we could import.
+// any value. On every one the form also offers a key of the user's own, saved
+// as the backend's auth profile (`customKeyProfile`); while that profile
+// exists the dependency's key is left alone. String-literal host and interface
+// ids because these are optional runtime deps, not npm `-startos` packages
+// whose constants we could import.
 export const LOCAL_BACKENDS: Record<
   string,
   {
@@ -22,15 +25,14 @@ export const LOCAL_BACKENDS: Record<
     api: string
     needsKey: boolean
     keySource?: DependencyKeySource
-    // The form offers a key of the user's own in place of the dependency's. It
-    // is saved as the backend's auth profile (`customKeyProfile`), and while
-    // that profile exists the dependency's key is left alone.
-    customKey?: true
     hostId: string
     interfaceId: string
-    // The action's form asks for the model's context window and capabilities,
-    // for a backend OpenClaw has no way to probe for them.
-    modelFields?: true
+    // The model-row key the form's Context Window field writes — whichever
+    // one moves the budget OpenClaw works to. Where OpenClaw probes the server
+    // (Ollama, llama.cpp) only `contextTokens` does: it keeps the budget at
+    // what it detected whatever `contextWindow` says, and on Ollama caps it at
+    // 32,768. Where it does not probe, `contextWindow` is the budget.
+    contextKey: 'contextWindow' | 'contextTokens'
   }
 > = {
   ollama: {
@@ -40,6 +42,7 @@ export const LOCAL_BACKENDS: Record<
     needsKey: false,
     hostId: 'api-multi',
     interfaceId: 'api',
+    contextKey: 'contextTokens',
   },
   vllm: {
     packageId: 'vllm',
@@ -48,6 +51,7 @@ export const LOCAL_BACKENDS: Record<
     needsKey: true,
     hostId: 'api-multi',
     interfaceId: 'api',
+    contextKey: 'contextWindow',
   },
   // llama.cpp's `api-multi` host is Basic-gated for browsers; its key-gated
   // `api-key` host is the one that accepts the published Bearer key.
@@ -58,6 +62,7 @@ export const LOCAL_BACKENDS: Record<
     needsKey: true,
     hostId: 'api-key',
     interfaceId: 'openai-api',
+    contextKey: 'contextTokens',
   },
   // Maple Proxy forwards to Maple's hosted enclaves, so this one is not local
   // inference. The proxy spends its own key only on a request that carries
@@ -66,16 +71,18 @@ export const LOCAL_BACKENDS: Record<
   // no `credentials.json`). Its model list carries no context window.
   maple: {
     packageId: 'maple-proxy',
-    modelFields: true,
     path: '/v1',
     api: 'openai-completions',
     needsKey: true,
     keySource: { volumeId: 'main', file: 'store.json', field: 'MAPLE_API_KEY' },
-    customKey: true,
     hostId: 'api-multi',
     interfaceId: 'api',
+    contextKey: 'contextWindow',
   },
 }
+
+/** What a backend that needs no key is sent; OpenClaw will not run without one. */
+export const PLACEHOLDER_KEY = 'startos'
 
 /** The auth profile holding a key the user entered for this backend. */
 export const customKeyProfile = (id: string) => `${id}:default`
@@ -105,7 +112,7 @@ export const depApiKey = async (effects: T.Effects, id: string) => {
   const { needsKey, packageId, keySource } = LOCAL_BACKENDS[id]
   return needsKey
     ? readDependencyApiKey(effects, packageId, keySource)
-    : 'startos'
+    : PLACEHOLDER_KEY
 }
 
 /**
@@ -125,8 +132,7 @@ export async function refreshLocalBackends(effects: T.Effects): Promise<void> {
     if (!(id in LOCAL_BACKENDS) || !entry) continue
     const baseUrl = await depApiBaseUrl(effects, id)
     // A keyless backend's key is the user's to set; only a published one heals.
-    const custom =
-      LOCAL_BACKENDS[id].customKey && profiles[customKeyProfile(id)]
+    const custom = profiles[customKeyProfile(id)]
     const apiKey =
       custom?.type === 'token'
         ? custom.token

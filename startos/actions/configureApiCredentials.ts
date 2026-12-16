@@ -13,6 +13,7 @@ import {
   depApiBaseUrl,
   depApiKey,
   LOCAL_BACKENDS,
+  PLACEHOLDER_KEY,
 } from '../localBackends'
 import { i18n } from '../i18n'
 
@@ -147,69 +148,46 @@ const ollamaCloud = {
   }),
 }
 
-// Local backends take a single served-model field; baseUrl (and vLLM's key) are
-// wired by the save handler into openclaw.json `models.providers.<id>`.
-const servedModelField = (placeholder: string) =>
-  Value.text({
-    name: i18n('Default Model'),
-    description: i18n(
-      'The exact model id your local server serves. Change it anytime from Web UI chat with the /model command.',
-    ),
-    required: true,
-    default: null,
-    placeholder,
-  })
-
-const ollama = {
-  name: i18n('Ollama (local)'),
-  spec: InputSpec.of({ model: servedModelField('llama3.1:8b') }),
-}
-const vllm = {
-  name: i18n('vLLM (local)'),
-  spec: InputSpec.of({ model: servedModelField('Qwen/Qwen2.5-7B-Instruct') }),
-}
-const llamacpp = {
-  name: i18n('llama.cpp (local)'),
-  spec: InputSpec.of({
-    model: servedModelField('the model your server serves'),
-  }),
-}
-
-// Maple Proxy lists model ids but not what OpenClaw budgets with, and OpenClaw
-// probes nothing on a provider entry it does not own: left unsaid, a model is
-// taken for a text-only one with OpenClaw's default context window.
-const maple = {
-  name: i18n('Maple (via Maple Proxy)'),
-  spec: InputSpec.of({
+// A backend another package serves takes the served model, which key to send
+// it, and what OpenClaw should know about the model; the save handler wires
+// baseUrl and the key into openclaw.json `models.providers.<id>`. The model
+// fields are there because OpenClaw applies nothing it detects (vision,
+// thinking) to a model that has a row of its own, and for vLLM and Maple Proxy
+// it detects no context window either.
+const backendSpec = (o: {
+  modelDescription: string
+  modelPlaceholder: string
+  keyDescription: string
+  keyDefault: string
+  customKeyDescription: string
+  customKeyPlaceholder?: string
+  contextDescription: string
+  contextPlaceholder: string
+}) =>
+  InputSpec.of({
     model: Value.text({
       name: i18n('Default Model'),
-      description: i18n(
-        'The exact model id from the Maple catalog. Change it anytime from Web UI chat with the /model command.',
-      ),
+      description: o.modelDescription,
       required: true,
       default: null,
-      placeholder: 'kimi-k3-1-pro',
+      placeholder: o.modelPlaceholder,
     }),
     keySource: Value.union({
       name: i18n('API Key'),
-      description: i18n(
-        'The Maple API key OpenClaw sends.\n- Maple Proxy: the key set in Maple Proxy, followed when it changes\n- Custom: a key you enter here',
-      ),
-      default: 'proxy',
+      description: o.keyDescription,
+      default: 'default',
       variants: Variants.of({
-        proxy: { name: i18n('Maple Proxy'), spec: InputSpec.of({}) },
+        default: { name: o.keyDefault, spec: InputSpec.of({}) },
         custom: {
           name: i18n('Custom'),
           spec: InputSpec.of({
             customKey: Value.text({
               name: i18n('Custom API Key'),
-              description: i18n(
-                'A Maple API key to use in place of the one set in Maple Proxy. Leave blank to keep the key already saved.',
-              ),
+              description: o.customKeyDescription,
               required: false,
               default: null,
               masked: true,
-              placeholder: 'maple-api-key-...',
+              placeholder: o.customKeyPlaceholder ?? null,
             }),
           }),
         },
@@ -217,15 +195,13 @@ const maple = {
     }),
     contextWindow: Value.number({
       name: i18n('Context Window (optional)'),
-      description: i18n(
-        "The model's context window in tokens. Maple Proxy does not report it; leave blank to use OpenClaw's default.",
-      ),
+      description: o.contextDescription,
       required: false,
       default: null,
       integer: true,
       min: 1,
       units: i18n('tokens'),
-      placeholder: '262144',
+      placeholder: o.contextPlaceholder,
     }),
     reasoning: Value.toggle({
       name: i18n('Reasoning'),
@@ -239,6 +215,84 @@ const maple = {
       description: i18n('Turn on if the model accepts images.'),
       default: false,
     }),
+  })
+
+const servedModel = i18n(
+  'The exact model id your local server serves. Change it anytime from Web UI chat with the /model command.',
+)
+const publishedKey = i18n(
+  'A key to use in place of the one the service publishes. Leave blank to keep the key already saved.',
+)
+
+const ollama = {
+  name: i18n('Ollama (local)'),
+  spec: backendSpec({
+    modelDescription: servedModel,
+    modelPlaceholder: 'llama3.1:8b',
+    keyDescription: i18n(
+      'The API key OpenClaw sends.\n- None: Ollama on this server needs no key\n- Custom: a key you enter here',
+    ),
+    keyDefault: i18n('None'),
+    customKeyDescription: i18n(
+      'A key to send to Ollama. Leave blank to keep the key already saved.',
+    ),
+    contextDescription: i18n(
+      'How many tokens of context OpenClaw uses with this model; Ollama allocates memory for that many. Leave blank to let OpenClaw detect it, up to 32,768.',
+    ),
+    contextPlaceholder: '32768',
+  }),
+}
+const vllm = {
+  name: i18n('vLLM (local)'),
+  spec: backendSpec({
+    modelDescription: servedModel,
+    modelPlaceholder: 'Qwen/Qwen2.5-7B-Instruct',
+    keyDescription: i18n(
+      'The API key OpenClaw sends.\n- vLLM: the key vLLM publishes on this server, followed when it changes\n- Custom: a key you enter here',
+    ),
+    keyDefault: i18n('vLLM'),
+    customKeyDescription: publishedKey,
+    contextDescription: i18n(
+      "The context length vLLM serves this model with, in tokens. OpenClaw does not detect it; leave blank to use OpenClaw's default.",
+    ),
+    contextPlaceholder: '32768',
+  }),
+}
+const llamacpp = {
+  name: i18n('llama.cpp (local)'),
+  spec: backendSpec({
+    modelDescription: servedModel,
+    modelPlaceholder: 'the model your server serves',
+    keyDescription: i18n(
+      'The API key OpenClaw sends.\n- llama.cpp: the key llama.cpp publishes on this server, followed when it changes\n- Custom: a key you enter here',
+    ),
+    keyDefault: i18n('llama.cpp'),
+    customKeyDescription: publishedKey,
+    contextDescription: i18n(
+      'How many tokens of context OpenClaw uses with this model; no more than llama.cpp serves it with. Leave blank to let OpenClaw detect it.',
+    ),
+    contextPlaceholder: '16384',
+  }),
+}
+const maple = {
+  name: i18n('Maple (via Maple Proxy)'),
+  spec: backendSpec({
+    modelDescription: i18n(
+      'The exact model id from the Maple catalog. Change it anytime from Web UI chat with the /model command.',
+    ),
+    modelPlaceholder: 'kimi-k3-1-pro',
+    keyDescription: i18n(
+      'The Maple API key OpenClaw sends.\n- Maple Proxy: the key set in Maple Proxy, followed when it changes\n- Custom: a key you enter here',
+    ),
+    keyDefault: i18n('Maple Proxy'),
+    customKeyDescription: i18n(
+      'A Maple API key to use in place of the one set in Maple Proxy. Leave blank to keep the key already saved.',
+    ),
+    customKeyPlaceholder: 'maple-api-key-...',
+    contextDescription: i18n(
+      "The model's context window in tokens. Maple Proxy does not report it; leave blank to use OpenClaw's default.",
+    ),
+    contextPlaceholder: '262144',
   }),
 }
 
@@ -292,15 +346,36 @@ function splitModelId(id: string | undefined) {
     : { provider: id.slice(0, i), model: id.slice(i + 1) }
 }
 
-// What the model fields edit, read back off a stored row. A blank context
-// window is left out: the form rejects a null prefill for it.
-const rowFields = (row: ModelRow | undefined) => ({
-  ...(typeof row?.contextWindow === 'number' && row.contextWindow > 0
-    ? { contextWindow: row.contextWindow }
-    : {}),
-  reasoning: row?.reasoning === true,
-  vision: !!row?.input?.includes('image'),
-})
+// A backend's form value, read back off its stored entry. The key itself is
+// never echoed, only which choice is in use: Custom when a key is saved for
+// it, or when a keyless backend carries a key (or SecretRef) set by hand. A
+// blank context window is left out: the form rejects a null prefill for it.
+function prefillBackend(
+  id: string,
+  model: string,
+  providers: Providers,
+  profiles: Record<string, AuthProfile>,
+) {
+  const backend = LOCAL_BACKENDS[id]
+  const entry = providers[id]
+  const row = entry?.models?.find((m) => m.id === model)
+  const context = row?.[backend.contextKey]
+  const custom =
+    profiles[customKeyProfile(id)]?.type === 'token' ||
+    (!backend.needsKey && !!entry?.apiKey && entry.apiKey !== PLACEHOLDER_KEY)
+  return {
+    model,
+    keySource: {
+      selection: custom ? ('custom' as const) : ('default' as const),
+      value: {},
+    },
+    ...(typeof context === 'number' && context > 0
+      ? { contextWindow: context }
+      : {}),
+    reasoning: row?.reasoning === true,
+    vision: !!row?.input?.includes('image'),
+  }
+}
 
 // Reconstruct a provider union value from a stored `provider/model` ref. Returns
 // null for an unknown/unmanaged provider so the caller can fall back.
@@ -338,31 +413,17 @@ function prefillProvider(
         value: { model: parsed.model },
       }
     case 'ollama':
-      return { selection: 'ollama' as const, value: { model: parsed.model } }
     case 'vllm':
-      return { selection: 'vllm' as const, value: { model: parsed.model } }
     case 'llama-cpp':
-      return {
-        selection: 'llama-cpp' as const,
-        value: { model: parsed.model },
-      }
     case 'maple':
       return {
-        selection: 'maple' as const,
-        value: {
-          model: parsed.model,
-          // The key itself is never echoed, only which one is in use.
-          keySource: {
-            selection:
-              profiles[customKeyProfile('maple')]?.type === 'token'
-                ? ('custom' as const)
-                : ('proxy' as const),
-            value: {},
-          },
-          ...rowFields(
-            providers.maple?.models?.find((m) => m.id === parsed.model),
-          ),
-        },
+        selection: parsed.provider,
+        value: prefillBackend(
+          parsed.provider,
+          parsed.model,
+          providers,
+          profiles,
+        ),
       }
     default:
       return null
@@ -487,45 +548,45 @@ export const configureApiCredentials = sdk.Action.withInput(
       const backend = LOCAL_BACKENDS[sel]
       const model = (u.value.model ?? '').trim()
       const onDisk = existingProviders[sel]
-      // A key of the user's own is saved as the backend's auth profile, which
-      // is also what tells the next start not to replace it with the
-      // dependency's. Blank keeps the one saved, or the one already in use.
-      const ownKey = u.value.keySource?.selection === 'custom'
-      if (backend.customKey && ownKey) {
-        const prev = existing[customKeyProfile(sel)]
+      const profileId = customKeyProfile(sel)
+      let apiKey: SecretInput | null
+      if (u.value.keySource?.selection === 'custom') {
+        // A key of the user's own is saved as the backend's auth profile,
+        // which is also what tells the next start not to replace it with the
+        // dependency's. Blank keeps the one saved, or the one already in use.
+        const prev = existing[profileId]
+        const inUse =
+          onDisk?.apiKey !== PLACEHOLDER_KEY ? onDisk?.apiKey : undefined
         const key =
-          (u.value.keySource?.value.customKey ?? '').trim() ||
+          (u.value.keySource.value.customKey ?? '').trim() ||
           (prev?.type === 'token' && prev.token) ||
-          (typeof onDisk?.apiKey === 'string' && onDisk.apiKey)
-        if (!key) {
+          (typeof inUse === 'string' && inUse)
+        if (key) {
+          profiles[profileId] = { type: 'token', provider: sel, token: key }
+          apiKey = key
+        } else if (!backend.needsKey && inUse) {
+          // A SecretRef set by hand on a keyless backend. No start rewrites
+          // that backend's key, so it stays where it is.
+          apiKey = inUse
+        } else {
           throw new Error(
-            i18n('Enter a Custom API Key, or choose Maple Proxy.'),
+            i18n('Enter a Custom API Key, or choose the other API Key option.'),
           )
         }
-        profiles[customKeyProfile(sel)] = {
-          type: 'token',
-          provider: sel,
-          token: key,
+      } else {
+        delete profiles[profileId]
+        apiKey = await depApiKey(effects, sel)
+        if (!apiKey) {
+          throw new Error(
+            sel === 'maple'
+              ? i18n(
+                  'Maple Proxy has no API key to use. Make sure it is installed and has a key set in its Configure action, then run Configure AI Provider again — or choose Custom and enter a key here.',
+                )
+              : i18n(
+                  "The selected local backend's API key could not be read. Make sure it is installed, running, and up to date, then run Configure AI Provider again.",
+                ),
+          )
         }
-      } else if (backend.customKey) {
-        delete profiles[customKeyProfile(sel)]
-      }
-      const custom = profiles[customKeyProfile(sel)]
-      // A keyless backend keeps a key (or SecretRef) the user set on it.
-      const apiKey: SecretInput | null =
-        (backend.customKey && custom?.type === 'token' && custom.token) ||
-        (!backend.needsKey && onDisk?.apiKey) ||
-        (await depApiKey(effects, sel))
-      if (!apiKey) {
-        throw new Error(
-          sel === 'maple'
-            ? i18n(
-                'Maple Proxy has no API key to use. Make sure it is installed and has a key set in its Configure action, then run Configure AI Provider again — or choose Custom and enter a key here.',
-              )
-            : i18n(
-                "The selected local backend's API key could not be read. Make sure it is installed, running, and up to date, then run Configure AI Provider again.",
-              ),
-        )
       }
       const baseUrl = await depApiBaseUrl(effects, sel)
       if (!baseUrl) {
@@ -542,29 +603,30 @@ export const configureApiCredentials = sdk.Action.withInput(
         timeoutSeconds: 300,
         models: [...(onDisk?.models ?? [])],
       }
+      // Primary and fallback can be the same backend; the later choice wins.
+      entry.apiKey = apiKey
       // Overriding models.providers disables auto-discovery, so the chosen model
-      // must be listed explicitly for OpenClaw to treat it as known.
-      const at = entry.models.findIndex((m) => m.id === model)
-      if (model && backend.modelFields) {
-        // The form owns these three keys; anything else on the row (name,
-        // cost, compat) is the user's and stays.
-        const { contextWindow: _, ...kept } =
-          at === -1 ? { id: model, name: model } : entry.models[at]
+      // must be listed explicitly for OpenClaw to treat it as known. The form
+      // owns three things on its row: the backend's context key, `reasoning`,
+      // and `image` in `input`. Anything else (name, cost, compat) is the
+      // user's and stays.
+      if (model) {
+        const at = entry.models.findIndex((m) => m.id === model)
         const row: ModelRow = {
-          ...kept,
-          input: [
-            ...(kept.input ?? ['text']).filter((i) => i !== 'image'),
-            ...(u.value.vision ? ['image'] : []),
-          ],
-          reasoning: !!u.value.reasoning,
-          ...(u.value.contextWindow
-            ? { contextWindow: u.value.contextWindow }
-            : {}),
+          ...(at === -1 ? { id: model, name: model } : entry.models[at]),
+        }
+        row.input = [
+          ...(row.input ?? ['text']).filter((i) => i !== 'image'),
+          ...(u.value.vision ? ['image'] : []),
+        ]
+        row.reasoning = !!u.value.reasoning
+        if (u.value.contextWindow) {
+          row[backend.contextKey] = u.value.contextWindow
+        } else {
+          delete row[backend.contextKey]
         }
         if (at === -1) entry.models.push(row)
         else entry.models[at] = row
-      } else if (model && at === -1) {
-        entry.models.push({ id: model, name: model, input: ['text'] })
       }
       providers[sel] = entry
       return `${sel}/${model}`

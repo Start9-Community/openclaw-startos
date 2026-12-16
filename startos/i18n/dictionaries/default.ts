@@ -206,7 +206,20 @@ const dict = {
   Custom: 157,
   'Custom API Key': 158,
   'A Maple API key to use in place of the one set in Maple Proxy. Leave blank to keep the key already saved.': 159,
-  'Enter a Custom API Key, or choose Maple Proxy.': 160,
+  'Enter a Custom API Key, or choose the other API Key option.': 160,
+
+  // actions/configureApiCredentials.ts (backend key and model fields)
+  'The API key OpenClaw sends.\n- None: Ollama on this server needs no key\n- Custom: a key you enter here': 161,
+  None: 162,
+  'A key to send to Ollama. Leave blank to keep the key already saved.': 163,
+  'The API key OpenClaw sends.\n- vLLM: the key vLLM publishes on this server, followed when it changes\n- Custom: a key you enter here': 164,
+  vLLM: 165,
+  'The API key OpenClaw sends.\n- llama.cpp: the key llama.cpp publishes on this server, followed when it changes\n- Custom: a key you enter here': 166,
+  'llama.cpp': 167,
+  'A key to use in place of the one the service publishes. Leave blank to keep the key already saved.': 168,
+  'How many tokens of context OpenClaw uses with this model; Ollama allocates memory for that many. Leave blank to let OpenClaw detect it, up to 32,768.': 169,
+  'How many tokens of context OpenClaw uses with this model; no more than llama.cpp serves it with. Leave blank to let OpenClaw detect it.': 170,
+  "The context length vLLM serves this model with, in tokens. OpenClaw does not detect it; leave blank to use OpenClaw's default.": 171,
 } as const
 
 /**
