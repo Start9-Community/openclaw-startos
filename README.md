@@ -53,14 +53,14 @@ One image, built here.
 
 Two oneshots run before the daemon, and four after it:
 
-| Oneshot                 | When   | Purpose                                                      |
-| ----------------------- | ------ | ------------------------------------------------------------ |
-| `install-root-ca`       | Before | Installs StartOS's root CA so the container trusts the OS    |
-| `chown`                 | Before | Hands `/data` to the unprivileged user the gateway runs as   |
-| `check-simplex-plugin`  | After  | Brings the SimpleX plugin up to the pinned version           |
-| `check-signal-plugin`   | After  | Brings the Signal plugin up to the pinned version            |
-| `snapshot-automation`   | After  | Adds the daily snapshot automation unless the update made it |
-| `server-state-snapshot` | After  | Writes a server inventory into the agent's memory file       |
+| Oneshot                 | When   | Purpose                                                          |
+| ----------------------- | ------ | ---------------------------------------------------------------- |
+| `install-root-ca`       | Before | Installs StartOS's root CA so the container trusts the OS        |
+| `chown`                 | Before | Hands `/data` to the unprivileged user the gateway runs as       |
+| `check-simplex-plugin`  | After  | Brings the SimpleX plugin up to the pinned version               |
+| `check-signal-plugin`   | After  | Brings the Signal plugin up to the pinned version                |
+| `snapshot-automation`   | After  | Adds or removes the daily snapshot automation, by StartOS access |
+| `server-state-snapshot` | After  | Writes the server snapshot while StartOS access is granted       |
 
 The disk inventory comes from `/disks` in the public StartOS database. The snapshot requests only that subtree, not the rest of the database.
 
@@ -78,18 +78,38 @@ One volume, holding the agent and everything it knows, plus whatever shared volu
 | ------ | ----------- | ----------------------- |
 | `main` | `/data`     | The agent's entire home |
 
-| Path                          | Written by  | Holds                                   |
-| ----------------------------- | ----------- | --------------------------------------- |
-| `.openclaw/openclaw.json`     | Actions     | The gateway and agent configuration     |
-| `.openclaw/workspace/`        | Both        | The agent's identity, memory, and files |
-| `.startos/auth-profiles.json` | An action   | Provider API keys                       |
-| `.startos/config.yaml`        | The package | Where `start-cli` points                |
-| `simplex.json`                | An action   | Whether SimpleX file exchange is on     |
-| `signal.json`                 | An action   | Whether the Signal channel is on        |
+| Path                          | Written by  | Holds                                        |
+| ----------------------------- | ----------- | -------------------------------------------- |
+| `.openclaw/openclaw.json`     | Actions     | The gateway and agent configuration          |
+| `.openclaw/workspace/`        | The agent   | The agent's identity, memory, and files      |
+| `.startos/server-state.md`    | The package | The server snapshot, while access is granted |
+| `.startos/auth-profiles.json` | An action   | Provider API keys                            |
+| `.startos/config.yaml`        | The package | Where `start-cli` points                     |
+| `simplex.json`                | An action   | Whether SimpleX file exchange is on          |
+| `signal.json`                 | An action   | Whether the Signal channel is on             |
 
-**`SOUL.md` and `IDENTITY.md` are re-copied from the image on every install and upgrade**, so an upstream revision of the agent's own instructions reaches an existing install. **`MEMORY.md` is not** — it is seeded once and then left alone, because it is what the agent has accumulated.
+**The package writes nothing into a workspace.** `SOUL.md`, `IDENTITY.md`, `MEMORY.md` and everything else under `.openclaw/workspace/`, and under any other agent's workspace, are OpenClaw's and the owner's: no install, update or start touches them. OpenClaw creates its own defaults for a workspace that lacks them.
 
-**Every start rewrites one section of `MEMORY.md`**: a snapshot of the server's metrics, packages, notifications, gateways, disks, and backup targets. It is how the agent knows what it is running on — and it means the memory file contains an inventory of your server. **A daily automation refreshes the three most volatile subsections** — metrics, packages, notifications. OpenClaw 2026.11 retired heartbeat configuration: on update, doctor turns the heartbeat this package used to configure into an ordinary automation, and the migration records that in `.startos/snapshot-automation`. Where that marker is absent (a fresh install, or an update from before 2026.9.4) the `snapshot-automation` oneshot adds the automation (`openclaw cron add`, every 24h, delivered nowhere) and writes the marker; OpenClaw refuses the add until an AI provider is configured, so it happens on the first start after that. The marker is why an automation you remove stays removed.
+**What the agent needs to know about StartOS reaches it through OpenClaw's Agent Guidance plugin instead.** The image holds one file, `/opt/startos/guidance/STARTOS.md`: what persists, that updates and setup go through StartOS actions, how `start-cli` and the server snapshot work, and where shared folders are. Every start writes `plugins.entries.agent-guidance` in `openclaw.json` to append that file to the system prompt of every configured agent, and adds the plugin to a restrictive `plugins.allow`. OpenClaw marks the text as plugin-injected, not as workspace content.
+
+- **To turn it off,** set `plugins.entries.agent-guidance.enabled` to `false`, or list the plugin in `plugins.deny`; the package then leaves the entry alone.
+- **To use the plugin for your own files,** point `config.directory` somewhere else. The package leaves that entry alone too, and the plugin reads one directory, so copy `STARTOS.md` into yours to keep it.
+- A new agent gets the guidance from the next start.
+
+**The server snapshot is `.startos/server-state.md`, and it exists only while StartOS access is granted** (Login to StartOS). It holds the server's metrics, time, packages, notifications, gateways, disks and backup targets, so it is an inventory of your server. With access, every start rewrites it and Login to StartOS writes the first one; without access, a start removes it and runs no `start-cli` command, and so does Revoke StartOS Access.
+
+**A daily automation has the agent refresh the three most volatile sections** (metrics, packages, notifications), and it too exists only with access. The `snapshot-automation` oneshot reconciles it at every start, and the two actions do when the gateway is running:
+
+| Access  | The package's automation                                | Result                                                    |
+| ------- | ------------------------------------------------------- | --------------------------------------------------------- |
+| Granted | Absent, never added (no `.startos/snapshot-automation`) | Added (`openclaw cron add`, every 24h, delivered nowhere) |
+| Granted | Absent, marker present                                  | Left absent: one you removed stays removed                |
+| Granted | Present, with the prompt an earlier release wrote       | Its prompt is pointed at the snapshot file                |
+| Granted | Present, prompt edited                                  | Left alone                                                |
+| None    | Present, with a prompt the package wrote                | Removed, and the marker with it                           |
+| None    | Present, prompt edited                                  | Left alone                                                |
+
+The package recognizes its automation by the declaration key `startos:server-state-snapshot` or, for the one doctor made of the pre-2026.11 heartbeat, by a prompt that is word for word the package's; never by name. OpenClaw refuses the add until an AI provider is configured, so it happens on the first start after that.
 
 ### Shared volumes
 
@@ -101,7 +121,7 @@ The package declares `sharedVolumes: true`, so StartOS offers it under **System 
 | Read       | read-only  | Readable; a write fails with a read-only error |
 | No Access  | none       | The folder is gone                             |
 
-**The agent learns of them from its memory and its instructions.** Every start writes a **Shared Volumes** subsection into the `MEMORY.md` snapshot listing each folder's path and access, and any granted volume that could not be mounted; `SOUL.md` tells the agent where they are and to treat them as the owner's files. OpenClaw's file tools are not confined to the workspace by default, so the agent reads and writes there with the same tools it uses everywhere else. Both the snapshot and `SOUL.md` go to the default agent's workspace only.
+**The agent learns of them from the StartOS guidance**, which tells every agent where granted folders are and to treat them as the owner's files. OpenClaw's file tools are not confined to the workspace by default, so the agent reads and writes there with the same tools it uses everywhere else. A granted volume that could not be mounted shows in the **Shared Volumes** health check.
 
 **`/mnt/volumes/<name>` is the path other StartOS packages mount a granted volume at**, so a path means the same thing in each of them: one the agent reads here is one it can give to another service that holds the same grant.
 
@@ -176,13 +196,13 @@ Outbound, the gateway talks to whichever provider is configured, to any messagin
 
 ## Installation and First-Run Flow
 
-Install creates the agent's directory structure, seeds its workspace from the image, points `start-cli` at the server, and pins the gateway settings. It then raises **two `critical` tasks**: set a gateway password, and configure an AI provider.
+Install creates the agent's directory structure, points `start-cli` at the server, and pins the gateway settings. It then raises **two `critical` tasks**: set a gateway password, and configure an AI provider.
 
 The first visit to the Web UI from any browser ends at "Approve this browser" after the password; running **Approve Browser Pairing** admits it and the page connects on its own.
 
 **Neither can be skipped** — `critical` blocks startup, and an agent with no model and no password is not a usable state.
 
-Install also raises an **`optional`** Login to StartOS task. It is raised at install only, so once dismissed or done it never comes back; the action stays available. Once running, the gateway comes up on its interface and writes the server snapshot into the agent's memory.
+Install also raises an **`optional`** Login to StartOS task. It is raised at install only, so once dismissed or done it never comes back; the action stays available. Once running, the gateway comes up on its interface; the server snapshot is written only once that task's action has run.
 
 **Granting StartOS access is opt-in and deliberately not a critical task** — see the action below before running it.
 
@@ -193,6 +213,8 @@ Once doctor finishes its state repairs, the migration checks the pins for Simple
 The migration preserves the authored enablement and deny entries for these plugins and their membership in a restrictive plugin allowlist. It installs with `--no-enable` and does not keep Doctor's auto-allowlist edits for these plugins. The gateway still applies OpenClaw's runtime auto-enable rules: it loads the plugin of a configured, enabled channel that a restrictive allowlist leaves out (logging "auto-enabled plugins for this runtime without writing config"), while a deny entry or `enabled: false` keeps it off. Submitting Configure SimpleX or Configure Signal as Enabled is what changes policy: it enables that plugin, adds it to a restrictive allowlist and removes it from the denylist, and touches no other plugin.
 
 A final Doctor failure aborts the update with Doctor's output. StartOS rolls back to the previous package and restores the pre-update volume snapshot when one exists. Repair OpenClaw runs Doctor manually; it does not run separate recovery commands Doctor recommends.
+
+**Updating to 2026.12.13:0 hands the default agent's workspace back.** Earlier releases copied `SOUL.md` and `IDENTITY.md` over the owner's on every update and kept the server snapshot in `MEMORY.md`. The update cuts that snapshot out of `MEMORY.md`, keeping what precedes it. A `SOUL.md` identical to one a release shipped is replaced by the same text without its `MEMORY.md` and `start-cli` instructions, which the guidance now carries; it is not deleted, because OpenClaw reports a missing `SOUL.md` to the agent instead of recreating it. An edited `SOUL.md` and any `IDENTITY.md` are left as they are.
 
 **Going back one release, to 2026.12.10, is supported; nothing older is.** 2026.12.13 leaves the state databases at the schema 2026.12.10 reads, so that downgrade only puts back two things the older OpenClaw does not accept. It reinstalls the Signal plugin build 2026.12.10 shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
 
@@ -264,11 +286,12 @@ Authenticates the agent's `start-cli` against this server, using your StartOS ma
 
 - **This grants the agent root-equivalent control of the server.** It can then start and stop packages, read logs, change network settings, and run backups. The action's own warning says to do it only on a server designated for development, and that warning should be taken literally.
 - **What it changes:** a `start-cli` session stored on the volume. It can run before the first start: it hands `/data/.startos` to the gateway's user itself.
+- **It also starts the server snapshot:** the action writes `.startos/server-state.md` at once, and the daily refresh is added then if the gateway is running, otherwise at the next start.
 - Everything that reaches the chat can then reach the server, which makes the gateway password and the channel DM policies load-bearing for the whole box.
 
 ### Revoke StartOS Access
 
-Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal.
+Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal. It also removes the server snapshot and, when the gateway is running, the daily automation if its prompt is still the package's; otherwise the next start removes it.
 
 The agent keeps working; it just cannot administer the server until you log in again.
 
@@ -317,7 +340,7 @@ The `main` volume is copied wholesale — `sdk.Backups.ofVolumes('main')`. That 
 
 **The backup contains every credential the agent holds**, in recoverable form: provider keys, the Telegram bot token, and — if StartOS access was granted — the session that administers your server. Treat it accordingly.
 
-It also contains the server snapshot written into memory, which is an inventory of what is installed on this box.
+If StartOS access was granted it also contains the server snapshot, which is an inventory of what is installed on this box.
 
 **The contents of shared volumes are not in it.** They are separate backup items in StartOS; select them alongside the service to protect those files. A restored shared volume is a new volume with no grants: grant it again and it reappears under `/mnt/volumes`.
 
@@ -329,10 +352,10 @@ A restored instance comes back configured and remembers what it knew. The `start
 2. **The reverse proxy is trusted, and the origin check is not an exclusive allowlist.** The interface's addresses are listed, and OpenClaw also accepts any same-host origin on a private IP or `.local` name; another website's origin is refused. The gateway password and a one-time approval per browser are the gate.
 3. **The backup holds every credential**, including the server session.
 4. **The configuration is co-owned with the application**, which edits it at runtime — a change made in the chat is as real as one made through an action.
-5. **The agent's memory contains a server inventory**, rewritten every start.
+5. **With StartOS access granted, the volume holds a server inventory** (`.startos/server-state.md`), rewritten every start.
 6. **Local backends must be running and healthy**, or the gateway has no model.
 7. **A cloud provider sends your conversations to that provider.** Only a local backend keeps them on the box.
-8. **`SOUL.md` and `IDENTITY.md` are overwritten on every upgrade**; edits to them do not survive. The snapshot automation is yours to edit once it exists (`openclaw cron edit`, or Automations in the Web UI).
+8. **The StartOS guidance is one file in the image**, appended to every agent's system prompt; it is switched off or replaced in `openclaw.json`, not edited. The snapshot automation is yours to edit once it exists (`openclaw cron edit`, or Automations in the Web UI).
 9. **One agent.** The package configures the default agent only.
 10. **A shared volume is the agent's to change if you grant Read/write.** Nothing asks for confirmation before the agent edits or deletes a file there, and other services see the result. Grant Read where that is all it needs.
 

@@ -42,26 +42,3 @@ export async function mountSharedVolumes(
   }
   return shared
 }
-
-/**
- * The subsection of MEMORY.md's server snapshot that tells the agent which
- * folders it has this start. Written for the agent, so not translated.
- */
-export function sharedVolumesSection({ mounted, unavailable }: SharedMounts) {
-  const lines = [
-    ...mounted.map(
-      (v) =>
-        `- \`${sharedPath(v.name)}\` — ${v.readonly ? 'read-only' : 'read/write'}`,
-    ),
-    ...unavailable.map(
-      (v) =>
-        `- \`${v.name}\` — granted, but its drive or network share is not available right now`,
-    ),
-  ]
-  return (
-    '### Shared Volumes\n\n' +
-    (lines.length
-      ? `Folders the server owner shares with you. They are the owner's files, and other services may use them too.\n\n${lines.join('\n')}`
-      : '_None granted. The server owner can share a folder with you under System → Shared Volumes in StartOS._')
-  )
-}

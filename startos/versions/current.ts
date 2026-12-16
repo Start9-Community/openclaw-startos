@@ -2,7 +2,11 @@ import { VersionInfo } from '@start9labs/start-sdk'
 import { SIGNAL_PLUGIN } from '../actions/configureSignal'
 import { migrateWithDoctor } from '../doctorMigration'
 import { openclawJson } from '../fileModels/openclaw.json'
+import { removeAgentGuidance } from '../guidance'
 import { pinPluginForDowngrade } from '../plugins'
+import { removeServerState } from '../serverState'
+import { forgetSnapshotAutomation } from '../snapshotAutomation'
+import { retirePackageWorkspaceContent } from '../workspaceRetirement'
 
 const PREVIOUS = '2026.12.10'
 
@@ -19,6 +23,8 @@ export const current = VersionInfo.of({
 - Chats in progress survive a gateway restart, and interrupted replies are recovered.
 - Idle chats compact by themselves, after saving what matters to memory.
 - Stricter access checks for tools, device pairing and automations.
+- Your agent's SOUL.md, IDENTITY.md and MEMORY.md are now yours alone: updates no longer overwrite them, and the server snapshot moved out of MEMORY.md into a file of its own.
+- The server snapshot and its daily automation now exist only while Login to StartOS is in effect.
 
 [Full upstream release notes](https://github.com/openclaw/openclaw/releases)`,
     es_ES: `Actualiza OpenClaw de 2026.12.10 a 2026.12.13.
@@ -31,6 +37,8 @@ export const current = VersionInfo.of({
 - Los chats en curso sobreviven a un reinicio del gateway, y las respuestas interrumpidas se recuperan.
 - Los chats inactivos se compactan solos, tras guardar lo importante en la memoria.
 - Comprobaciones de acceso más estrictas para herramientas, emparejamiento de dispositivos y automatizaciones.
+- Los archivos SOUL.md, IDENTITY.md y MEMORY.md de tu agente ahora son solo tuyos: las actualizaciones ya no los sobrescriben, y la instantánea del servidor ha pasado de MEMORY.md a un archivo propio.
+- La instantánea del servidor y su automatización diaria ahora solo existen mientras esté vigente Iniciar sesión en StartOS.
 
 [Notas de la versión completas](https://github.com/openclaw/openclaw/releases)`,
     de_DE: `Aktualisiert OpenClaw von 2026.12.10 auf 2026.12.13.
@@ -43,6 +51,8 @@ export const current = VersionInfo.of({
 - Laufende Chats überstehen einen Neustart des Gateways, und unterbrochene Antworten werden wiederhergestellt.
 - Inaktive Chats werden von selbst komprimiert, nachdem das Wichtige im Gedächtnis gespeichert wurde.
 - Strengere Zugriffsprüfungen für Tools, Gerätekopplung und Automatisierungen.
+- SOUL.md, IDENTITY.md und MEMORY.md deines Agenten gehören jetzt allein dir: Updates überschreiben sie nicht mehr, und der Server-Snapshot ist aus MEMORY.md in eine eigene Datei umgezogen.
+- Den Server-Snapshot und seine tägliche Automatisierung gibt es nur noch, solange „Bei StartOS anmelden“ in Kraft ist.
 
 [Vollständige Versionshinweise](https://github.com/openclaw/openclaw/releases)`,
     pl_PL: `Aktualizuje OpenClaw z 2026.12.10 do 2026.12.13.
@@ -55,6 +65,8 @@ export const current = VersionInfo.of({
 - Trwające czaty przetrwają restart bramy, a przerwane odpowiedzi są odzyskiwane.
 - Nieaktywne czaty kompaktują się same, po zapisaniu najważniejszych rzeczy w pamięci.
 - Bardziej rygorystyczne kontrole dostępu dla narzędzi, parowania urządzeń i automatyzacji.
+- Pliki SOUL.md, IDENTITY.md i MEMORY.md agenta należą teraz tylko do Ciebie: aktualizacje już ich nie nadpisują, a migawka serwera została przeniesiona z MEMORY.md do osobnego pliku.
+- Migawka serwera i jej codzienna automatyzacja istnieją teraz tylko wtedy, gdy obowiązuje Zaloguj się do StartOS.
 
 [Pełne informacje o wydaniu](https://github.com/openclaw/openclaw/releases)`,
     fr_FR: `Met à jour OpenClaw de 2026.12.10 vers 2026.12.13.
@@ -67,6 +79,8 @@ export const current = VersionInfo.of({
 - Les discussions en cours survivent à un redémarrage de la passerelle, et les réponses interrompues sont récupérées.
 - Les discussions inactives se compactent d'elles-mêmes, après avoir enregistré l'essentiel en mémoire.
 - Contrôles d'accès plus stricts pour les outils, l'appairage des appareils et les automatisations.
+- Les fichiers SOUL.md, IDENTITY.md et MEMORY.md de votre agent n'appartiennent plus qu'à vous : les mises à jour ne les écrasent plus, et l'instantané du serveur a quitté MEMORY.md pour un fichier à part.
+- L'instantané du serveur et son automatisation quotidienne n'existent désormais que tant que Se connecter à StartOS est en vigueur.
 
 [Notes de version complètes](https://github.com/openclaw/openclaw/releases)`,
   },
@@ -77,6 +91,9 @@ export const current = VersionInfo.of({
       // released with OpenClaw and pinned to it. Doctor brings it to the new
       // release, and the helper installs the pin when doctor did not.
       await migrateWithDoctor(effects)
+      // This release stops writing into the agent's workspace; hand back
+      // what earlier ones put there.
+      await retirePackageWorkspaceContent()
     },
     // 2026.12.10 reads these databases as they are. Two things it does not
     // accept are put back: the Signal plugin, whose 2026.12.13 build requires
@@ -88,6 +105,12 @@ export const current = VersionInfo.of({
       await openclawJson.merge(effects, {
         meta: { lastTouchedVersion: PREVIOUS },
       })
+      // Its image has no guidance file for the plugin to load, and it keeps
+      // the server snapshot in MEMORY.md: without the marker its first start
+      // points the daily automation back there.
+      await removeAgentGuidance(effects)
+      await removeServerState()
+      await forgetSnapshotAutomation()
     },
   },
 })

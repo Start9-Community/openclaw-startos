@@ -1,6 +1,8 @@
 import { sdk } from '../sdk'
 import { startCliConfigYaml } from '../fileModels/startCliConfig.yaml'
-import { mainMounts } from '../utils'
+import { writeServerState } from '../serverState'
+import { reconcileSnapshotAutomation } from '../snapshotAutomation'
+import { mainMounts, runOpenclawCli } from '../utils'
 import { SubContainer } from '@start9labs/start-sdk'
 import { appendFile } from 'fs/promises'
 import { T } from '@start9labs/start-sdk'
@@ -65,10 +67,19 @@ export const loginToOs = sdk.Action.withInput(
         await subc.execFail(['chown', '-R', 'node:node', '/data/.startos'], {
           user: 'root',
         })
-        return subc.exec(['start-cli', 'auth', 'login'], {
+        const login = await subc.exec(['start-cli', 'auth', 'login'], {
           user: 'node',
           env: { HOME: '/data', PASSWORD: input.masterPassword },
         })
+        // The first snapshot, so the agent has one before the next start.
+        if (login.exitCode === 0) {
+          try {
+            await writeServerState(subc)
+          } catch (e) {
+            console.warn(`Could not write the server snapshot: ${String(e)}`)
+          }
+        }
+        return login
       },
     )
 
@@ -79,6 +90,10 @@ export const loginToOs = sdk.Action.withInput(
       )
     }
 
+    // Adds the daily refresh now if the gateway is running; otherwise the next
+    // start does.
+    await reconcileStartOsAccess(effects)
+
     return {
       version: '1' as const,
       title: i18n('Login Successful'),
@@ -87,6 +102,17 @@ export const loginToOs = sdk.Action.withInput(
     }
   },
 )
+
+/** Best effort: the next start reconciles whatever this could not. */
+export async function reconcileStartOsAccess(effects: T.Effects) {
+  try {
+    await reconcileSnapshotAutomation((args) =>
+      runOpenclawCli(effects, 'snapshot-automation', ['cron', ...args], 60_000),
+    )
+  } catch (e) {
+    console.warn(`Could not reconcile the snapshot automation: ${String(e)}`)
+  }
+}
 
 export async function installRootCA(
   effects: T.Effects,

@@ -38,10 +38,9 @@ RUN curl -fsSL "https://github.com/Start9Labs/start-technologies/releases/downlo
 # Stage skill files (loaded via extraDirs in openclaw.json)
 COPY skills/start-cli/SKILL.md /opt/skills/start-cli/SKILL.md
 
-# Stage workspace bootstrap files
-COPY workspace/SOUL.md /opt/workspace/SOUL.md
-COPY workspace/IDENTITY.md /opt/workspace/IDENTITY.md
-COPY workspace/MEMORY.md /opt/workspace/MEMORY.md
+# What the agent is told about running on StartOS (the Agent Guidance plugin
+# reads it; see startos/guidance.ts). Root-owned, so the agent cannot edit it.
+COPY guidance/STARTOS.md /opt/startos/guidance/STARTOS.md
 
 # Set runtime environment variables
 ENV NODE_ENV=production
