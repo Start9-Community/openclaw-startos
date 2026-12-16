@@ -194,6 +194,8 @@ The migration preserves the authored enablement and deny entries for these plugi
 
 A final Doctor failure aborts the update with Doctor's output. StartOS rolls back to the previous package and restores the pre-update volume snapshot when one exists. Repair OpenClaw runs Doctor manually; it does not run separate recovery commands Doctor recommends.
 
+**Going back one release, to 2026.12.10, is supported; nothing older is.** 2026.12.13 leaves the state databases at the schema 2026.12.10 reads, so that downgrade only puts back two things the older OpenClaw does not accept. It reinstalls the Signal plugin build 2026.12.10 shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
+
 ## Actions
 
 Nine actions.

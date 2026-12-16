@@ -3,7 +3,7 @@ FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e63
 
 ARG START_CLI_VERSION
 ARG GH_VERSION=2.107.0
-ARG OPENCLAW_VERSION=2026.12.10
+ARG OPENCLAW_VERSION=2026.12.13
 
 # Install dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
