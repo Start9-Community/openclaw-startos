@@ -213,8 +213,7 @@ export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
   for (const job of existing)
     if (message(job) === LEGACY_SNAPSHOT_PROMPT)
       await cron(cli, ['edit', job.id, '--message', SNAPSHOT_PROMPT])
-  if (keyed.length)
-    for (const job of converted) await cron(cli, ['rm', job.id])
+  if (keyed.length) for (const job of converted) await cron(cli, ['rm', job.id])
   if (existing.length) return markSnapshotAutomation()
   if (await exists(MARKER)) return
   if (await addSnapshotJob(cli)) await markSnapshotAutomation()

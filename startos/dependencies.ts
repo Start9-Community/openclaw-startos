@@ -52,20 +52,23 @@ const vllm = sdk.Dependency.optional(LOCAL_BACKENDS.vllm.packageId, {
   enabled: providerInUse('vllm'),
 })
 
-const llamaCpp = sdk.Dependency.optional(LOCAL_BACKENDS['llama-cpp'].packageId, {
-  description: {
-    en_US:
-      'Optional: run local GGUF models with llama.cpp. Select it as your backend in the Configure AI Provider action.',
+const llamaCpp = sdk.Dependency.optional(
+  LOCAL_BACKENDS['llama-cpp'].packageId,
+  {
+    description: {
+      en_US:
+        'Optional: run local GGUF models with llama.cpp. Select it as your backend in the Configure AI Provider action.',
+    },
+    metadata: {
+      icon: 'https://raw.githubusercontent.com/Start9Labs/llama-cpp-startos/master/icon.png',
+      title: 'llama.cpp',
+    },
+    versionRange: '>=11960:1',
+    kind: 'running',
+    healthChecks: ['primary'],
+    enabled: providerInUse('llama-cpp'),
   },
-  metadata: {
-    icon: 'https://raw.githubusercontent.com/Start9Labs/llama-cpp-startos/master/icon.png',
-    title: 'llama.cpp',
-  },
-  versionRange: '>=11960:1',
-  kind: 'running',
-  healthChecks: ['primary'],
-  enabled: providerInUse('llama-cpp'),
-})
+)
 
 const mapleProxy = sdk.Dependency.optional(LOCAL_BACKENDS.maple.packageId, {
   description: {

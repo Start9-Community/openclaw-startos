@@ -106,7 +106,11 @@ export const current = VersionInfo.of({
         meta: { lastTouchedVersion: PREVIOUS },
       })
       await removeAgentGuidance(effects)
-      await restoreLegacySnapshotAutomation(effects)
+      // Best effort, like the plugin pin: a prompt left pointing at the
+      // snapshot file changes nothing once that file is gone.
+      await restoreLegacySnapshotAutomation(effects).catch((e) =>
+        console.warn(`Could not restore the snapshot automation: ${String(e)}`),
+      )
       await removeServerState()
     },
   },

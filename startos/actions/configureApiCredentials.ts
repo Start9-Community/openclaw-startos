@@ -435,7 +435,9 @@ const isBackendSelection = (
 
 const sameKeyRequired = () =>
   new Error(
-    i18n('Primary and fallback must use the same API key when they share a provider.'),
+    i18n(
+      'Primary and fallback must use the same API key when they share a provider.',
+    ),
   )
 
 function mergeKeyInput(first: string, second: string): string {
@@ -487,7 +489,9 @@ function selectModel(
       previous.vision !== vision)
   )
     throw new Error(
-      i18n('Primary and fallback must use the same settings for the same model.'),
+      i18n(
+        'Primary and fallback must use the same settings for the same model.',
+      ),
     )
 
   backend.models.set(model, { contextWindow, reasoning, vision })
@@ -570,7 +574,10 @@ export const configureApiCredentials = sdk.Action.withInput(
   // Pre-fill provider + model from the stored config. API keys are never echoed
   // back into the form (the field's `default: null` leaves them blank).
   async ({ effects }) => {
-    const cfg = await openclawJson.read().once().catch(() => undefined)
+    const cfg = await openclawJson
+      .read()
+      .once()
+      .catch(() => undefined)
     const model = modelRefs(cfg?.agents?.defaults?.model)
     const providers = cfg?.models?.providers ?? {}
     const profiles: Record<string, AuthProfile> =
@@ -621,7 +628,13 @@ export const configureApiCredentials = sdk.Action.withInput(
     for (const [id, choice] of backends) {
       const backend = LOCAL_BACKENDS[id]
       const onDisk = existingProviders[id]
-      const auth = await resolveBackendAuth(effects, id, choice, onDisk, profiles)
+      const auth = await resolveBackendAuth(
+        effects,
+        id,
+        choice,
+        onDisk,
+        profiles,
+      )
       const baseUrl = await depApiBaseUrl(effects, id)
       if (!baseUrl)
         throw new Error(
