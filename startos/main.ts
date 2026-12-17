@@ -1,6 +1,10 @@
 import { mkdir } from 'fs/promises'
 import { installRootCA } from './actions/loginToOs'
-import { authProfilesJson } from './fileModels/authProfiles.json'
+import {
+  authProfilesJson,
+  CLOUD_PROVIDER_KEY_ENV,
+  defaultKeyProfile,
+} from './fileModels/authProfiles.json'
 import { openclawJson } from './fileModels/openclaw.json'
 import { startCliConfigYaml } from './fileModels/startCliConfig.yaml'
 import { i18n } from './i18n'
@@ -34,16 +38,6 @@ import {
   withBridgeProxyAssets,
 } from './bridgeProxy'
 
-// Maps each provider's auth-profile id to the env var OpenClaw reads its API
-// key from. Keep in sync with MANAGED_PROVIDERS in configureApiCredentials.ts.
-const providerKeyEnvVar: Record<string, string> = {
-  anthropic: 'ANTHROPIC_API_KEY',
-  openai: 'OPENAI_API_KEY',
-  google: 'GEMINI_API_KEY',
-  xai: 'XAI_API_KEY',
-  'ollama-cloud': 'OLLAMA_API_KEY',
-}
-
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting OpenClaw Gateway!'))
 
@@ -55,8 +49,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const profiles =
     (await authProfilesJson.read((p) => p.profiles).const(effects)) ?? {}
   const providerKeyEnv: Record<string, string> = {}
-  for (const [provider, varName] of Object.entries(providerKeyEnvVar)) {
-    const profile = profiles[`${provider}:default`]
+  for (const [provider, varName] of Object.entries(CLOUD_PROVIDER_KEY_ENV)) {
+    const profile = profiles[defaultKeyProfile(provider)]
     if (profile?.type === 'token' && profile.token) {
       providerKeyEnv[varName] = profile.token
     }

@@ -11,9 +11,20 @@ import { sdk } from './sdk'
 const workspaceFile = (name: string) =>
   sdk.volumes.main.subpath(`.openclaw/workspace/${name}`)
 
-// Everything from this heading to the end of MEMORY.md was the snapshot, which
-// is how the releases that wrote it treated the file too.
-const SNAPSHOT_HEADING = '## Server State Snapshot'
+const SNAPSHOT_HEADER =
+  /^## Server State Snapshot\r?\n\r?\n_Captured at (?:startup|heartbeat): [^\r\n]+_\r?\n\r?\n/m
+
+const LEGACY_SECTIONS = [
+  'Server Metrics',
+  'Server Time',
+  'Package List',
+  'Package Stats',
+  'Notifications',
+  'Tor Services',
+  'Network Gateways',
+  'Disk List',
+  'Backup Targets',
+]
 
 // SHA-256 of every SOUL.md a release shipped (and of the unreleased one with a
 // shared-volumes section). A file that matches was never edited by its owner.
@@ -57,14 +68,35 @@ const SOUL = [
   '',
 ].join('\n')
 
-/** Cut the server snapshot out of MEMORY.md; what precedes it is the agent's. */
+/** Removes only a recognizable legacy snapshot. Preserves text on both sides. */
+function withoutLegacySnapshot(memory: string): string {
+  const header = SNAPSHOT_HEADER.exec(memory)
+  if (!header) return memory
+
+  const section =
+    /### ([^\r\n]+)\r?\n\r?\n```[^\r\n]*\r?\n(?:(?!```[ \t]*\r?$)[^\r\n]*\r?\n)*```[ \t]*(?:\r?\n|$)/my
+  const blankLines = /(?:\r?\n)*/y
+  let end = header.index + header[0].length
+  for (const heading of LEGACY_SECTIONS) {
+    blankLines.lastIndex = end
+    section.lastIndex = end + (blankLines.exec(memory)?.[0].length ?? 0)
+    if (
+      heading === 'Tor Services' &&
+      !memory.startsWith('### Tor Services', section.lastIndex)
+    )
+      continue
+    if (section.exec(memory)?.[1] !== heading) return memory
+    end = section.lastIndex
+  }
+  return memory.slice(0, header.index) + memory.slice(end)
+}
+
 async function retireMemorySnapshot(): Promise<void> {
   const path = workspaceFile('MEMORY.md')
   const memory = await readFile(path, 'utf-8').catch(() => null)
-  const at = memory?.indexOf(SNAPSHOT_HEADING) ?? -1
-  if (memory === null || at === -1) return
-  const kept = memory.slice(0, at).trimEnd()
-  await writeFile(path, kept ? `${kept}\n` : '')
+  if (memory === null) return
+  const kept = withoutLegacySnapshot(memory)
+  if (kept !== memory) await writeFile(path, kept)
 }
 
 /** Replace a SOUL.md the owner never edited; one they wrote is left as it is. */

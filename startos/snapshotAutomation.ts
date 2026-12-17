@@ -1,9 +1,11 @@
+import { T } from '@start9labs/start-sdk'
 import { access, mkdir, rm, writeFile } from 'fs/promises'
 import { dirname } from 'path'
 import { defaultAgentId } from './fileModels/authProfiles.json'
 import { openclawJson } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
 import { hasStartOsAccess, SERVER_STATE_PATH } from './serverState'
+import { mainMounts, OPENCLAW_CLI_ENV } from './utils'
 
 // The daily automation in which the agent refreshes the volatile sections of
 // the server snapshot. It exists only while the owner has granted StartOS
@@ -53,11 +55,9 @@ type Job = {
   payload?: { message?: unknown }
 }
 
-const normalize = (text: unknown) =>
-  typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : ''
-const LEGACY = normalize(LEGACY_SNAPSHOT_PROMPT)
-const CURRENT = normalize(SNAPSHOT_PROMPT)
-const message = (job: Job) => normalize(job.payload?.message)
+const message = (job: Job) => job.payload?.message
+const untouched = (job: Job) =>
+  message(job) === LEGACY_SNAPSHOT_PROMPT || message(job) === SNAPSHOT_PROMPT
 
 const exists = (path: string) =>
   access(path).then(
@@ -74,9 +74,52 @@ export async function heartbeatHasPrompt(): Promise<boolean> {
   return typeof heartbeat?.prompt === 'string' && heartbeat.prompt.trim() !== ''
 }
 
-/** Package-downgrade path: lets the older package put its own prompt back. */
-export async function forgetSnapshotAutomation(): Promise<void> {
-  await rm(MARKER, { force: true })
+/** Retargets untouched jobs. Preserves the owner's dismissal marker. */
+export async function restoreLegacySnapshotAutomation(
+  effects: T.Effects,
+): Promise<void> {
+  await sdk.SubContainer.withTemp(
+    effects,
+    { imageId: 'openclaw' },
+    mainMounts(),
+    'snapshot-downgrade',
+    async (subcontainer) => {
+      await subcontainer.execFail(
+        [
+          'node',
+          '--input-type=module',
+          '-e',
+          `
+          import { readFileSync } from 'node:fs'
+          import {
+            loadCronStore, resolveCronStorePathAsync, saveCronStore,
+          } from 'openclaw/plugin-sdk/cron-store-runtime'
+          const { key, current, legacy } = JSON.parse(readFileSync(0, 'utf8'))
+          const path = await resolveCronStorePathAsync()
+          const store = await loadCronStore(path)
+          let changed = false
+          for (const job of store.jobs) {
+            if (job.declarationKey && job.declarationKey !== key) continue
+            if (job.payload?.message !== current) continue
+            job.payload.message = legacy
+            changed = true
+          }
+          if (changed) await saveCronStore(path, store)
+          `,
+        ],
+        {
+          cwd: '/usr/local/lib/node_modules/openclaw',
+          env: OPENCLAW_CLI_ENV,
+          user: 'node',
+          input: JSON.stringify({
+            key: DECLARATION_KEY,
+            current: SNAPSHOT_PROMPT,
+            legacy: LEGACY_SNAPSHOT_PROMPT,
+          }),
+        },
+      )
+    },
+  )
 }
 
 export async function markSnapshotAutomation(): Promise<void> {
@@ -157,31 +200,22 @@ export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
   const jobs = await listJobs(cli)
   if (!jobs) return
   const keyed = jobs.filter((job) => job.declarationKey === DECLARATION_KEY)
-  const converted = jobs.filter(
-    (job) => !job.declarationKey && [LEGACY, CURRENT].includes(message(job)),
-  )
+  const converted = jobs.filter((job) => !job.declarationKey && untouched(job))
 
   if (!(await hasStartOsAccess())) {
-    const untouched = [
-      ...keyed.filter((job) => [LEGACY, CURRENT].includes(message(job))),
-      ...converted,
-    ]
-    for (const job of untouched) await cron(cli, ['rm', job.id])
+    for (const job of [...keyed.filter(untouched), ...converted])
+      await cron(cli, ['rm', job.id])
     await rm(MARKER, { force: true })
     return
   }
 
-  if (keyed.length) {
-    if (keyed.some((job) => message(job) === LEGACY)) await addSnapshotJob(cli)
-    // Both kinds exist only after a downgrade and update; one refresh is enough.
-    for (const job of converted) await cron(cli, ['rm', job.id])
-    return markSnapshotAutomation()
-  }
-  // Point a job still carrying the MEMORY.md prompt at the snapshot file.
-  for (const job of converted)
-    if (message(job) === LEGACY)
+  const existing = keyed.length ? keyed : converted
+  for (const job of existing)
+    if (message(job) === LEGACY_SNAPSHOT_PROMPT)
       await cron(cli, ['edit', job.id, '--message', SNAPSHOT_PROMPT])
-  if (converted.length) return markSnapshotAutomation()
+  if (keyed.length)
+    for (const job of converted) await cron(cli, ['rm', job.id])
+  if (existing.length) return markSnapshotAutomation()
   if (await exists(MARKER)) return
   if (await addSnapshotJob(cli)) await markSnapshotAutomation()
 }

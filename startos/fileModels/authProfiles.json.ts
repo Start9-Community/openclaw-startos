@@ -4,6 +4,16 @@ import { sdk } from '../sdk'
 // Default agent ID - openclaw uses 'main' for the primary agent
 export const defaultAgentId = 'main'
 
+export const CLOUD_PROVIDER_KEY_ENV = {
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  google: 'GEMINI_API_KEY',
+  xai: 'XAI_API_KEY',
+  'ollama-cloud': 'OLLAMA_API_KEY',
+} as const
+
+export const defaultKeyProfile = (provider: string) => `${provider}:default`
+
 // OpenClaw profile types
 const tokenProfileShape = z.looseObject({
   type: z.literal('token'),

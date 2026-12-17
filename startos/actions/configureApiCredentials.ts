@@ -1,35 +1,29 @@
 import { T } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
-import { authProfilesJson, AuthProfile } from '../fileModels/authProfiles.json'
+import {
+  AuthProfile,
+  authProfilesJson,
+  CLOUD_PROVIDER_KEY_ENV,
+  defaultKeyProfile,
+} from '../fileModels/authProfiles.json'
 import {
   ModelRow,
   modelRefs,
   openclawJson,
   ProviderEntry,
-  SecretInput,
 } from '../fileModels/openclaw.json'
 import {
-  customKeyProfile,
+  BackendAuth,
+  BackendId,
+  defaultBackendAuth,
   depApiBaseUrl,
-  depApiKey,
+  isLocalBackend,
   LOCAL_BACKENDS,
-  PLACEHOLDER_KEY,
+  manualBackendKey,
 } from '../localBackends'
 import { i18n } from '../i18n'
 
 const { InputSpec, Value, Variants } = sdk
-
-// Cloud providers OpenClaw resolves from environment API keys (the path main.ts
-// bridges and the only one current OpenClaw builds read at runtime — see #12).
-// The union key is OpenClaw's provider prefix in `provider/model` refs; the env
-// var is what main.ts sets. Keep both in sync with main.ts `providerKeyEnvVar`.
-const MANAGED_PROVIDERS = [
-  'anthropic',
-  'openai',
-  'google',
-  'xai',
-  'ollama-cloud',
-] as const
 
 // Curated default-model catalogs (exact API model id → label). The chosen model
 // is only the default; it can be changed anytime from Web UI chat with /model,
@@ -282,7 +276,7 @@ const maple = {
     ),
     modelPlaceholder: 'kimi-k3-1-pro',
     keyDescription: i18n(
-      'The Maple API key OpenClaw sends.\n- Maple Proxy: the key set in Maple Proxy, followed when it changes\n- Custom: a key you enter here',
+      'Which Maple API key to use.\n- Maple Proxy: let the proxy use the key configured there\n- Custom: send a key entered here',
     ),
     keyDefault: i18n('Maple Proxy'),
     customKeyDescription: i18n(
@@ -351,7 +345,7 @@ function splitModelId(id: string | undefined) {
 // it, or when a keyless backend carries a key (or SecretRef) set by hand. A
 // blank context window is left out: the form rejects a null prefill for it.
 function prefillBackend(
-  id: string,
+  id: BackendId,
   model: string,
   providers: Providers,
   profiles: Record<string, AuthProfile>,
@@ -361,15 +355,15 @@ function prefillBackend(
   const row = entry?.models?.find((m) => m.id === model)
   const context = row?.[backend.contextKey]
   const custom =
-    profiles[customKeyProfile(id)]?.type === 'token' ||
-    (!backend.needsKey && !!entry?.apiKey && entry.apiKey !== PLACEHOLDER_KEY)
+    profiles[defaultKeyProfile(id)]?.type === 'token' ||
+    !!manualBackendKey(id, entry)
   return {
     model,
     keySource: {
       selection: custom ? ('custom' as const) : ('default' as const),
       value: {},
     },
-    ...(typeof context === 'number' && context > 0
+    ...(typeof context === 'number' && Number.isInteger(context) && context > 0
       ? { contextWindow: context }
       : {}),
     reasoning: row?.reasoning === true,
@@ -386,6 +380,11 @@ function prefillProvider(
 ) {
   const parsed = splitModelId(id)
   if (!parsed) return null
+  if (isLocalBackend(parsed.provider))
+    return {
+      selection: parsed.provider,
+      value: prefillBackend(parsed.provider, parsed.model, providers, profiles),
+    }
   switch (parsed.provider) {
     case 'anthropic':
       return {
@@ -412,40 +411,145 @@ function prefillProvider(
         selection: 'ollama-cloud' as const,
         value: { model: parsed.model },
       }
-    case 'ollama':
-    case 'vllm':
-    case 'llama-cpp':
-    case 'maple':
-      return {
-        selection: parsed.provider,
-        value: prefillBackend(
-          parsed.provider,
-          parsed.model,
-          providers,
-          profiles,
-        ),
-      }
     default:
       return null
   }
 }
 
-// --- Save helper ---
+type ProviderSelection = (typeof inputSpec._TYPE)['fallback']
+type BackendSelection = Extract<ProviderSelection, { selection: BackendId }>
+type ModelOptions = Pick<
+  BackendSelection['value'],
+  'contextWindow' | 'reasoning' | 'vision'
+>
 
-type ProviderUnion = {
-  selection: string
-  value: {
-    model?: string
-    customModel?: string | null
-    apiKey?: string | null
-    keySource?: { selection: string; value: { customKey?: string | null } }
-    contextWindow?: number | null
-    reasoning?: boolean
-    vision?: boolean
-  }
+type BackendChoice = {
+  keySource: 'default' | 'custom'
+  customKey: string
+  models: Map<string, ModelOptions>
 }
 
-// --- Action ---
+const isBackendSelection = (
+  choice: ProviderSelection,
+): choice is BackendSelection => isLocalBackend(choice.selection)
+
+const sameKeyRequired = () =>
+  new Error(
+    i18n('Primary and fallback must use the same API key when they share a provider.'),
+  )
+
+function mergeKeyInput(first: string, second: string): string {
+  if (first && second && first !== second) throw sameKeyRequired()
+  return first || second
+}
+
+function requireModelId(value: string): string {
+  const model = value.trim()
+  if (!model) throw new Error(i18n('Enter a model ID.'))
+  return model
+}
+
+/** A provider has one credential; each provider/model pair has one settings row. */
+function selectModel(
+  choice: ProviderSelection,
+  backends: Map<BackendId, BackendChoice>,
+  cloudKeys: Map<string, string>,
+): string | undefined {
+  if (choice.selection === 'disabled') return undefined
+  const id = choice.selection
+  if (!isBackendSelection(choice)) {
+    const key = choice.value.apiKey?.trim() ?? ''
+    cloudKeys.set(id, mergeKeyInput(cloudKeys.get(id) ?? '', key))
+    return `${id}/${requireModelId(pickModel(choice.value))}`
+  }
+
+  const { value } = choice
+  const model = requireModelId(value.model)
+  const keySource = value.keySource.selection
+  const backend = backends.get(choice.selection) ?? {
+    keySource,
+    customKey: '',
+    models: new Map<string, ModelOptions>(),
+  }
+  if (backend.keySource !== keySource) throw sameKeyRequired()
+  if (value.keySource.selection === 'custom')
+    backend.customKey = mergeKeyInput(
+      backend.customKey,
+      value.keySource.value.customKey?.trim() ?? '',
+    )
+
+  const { contextWindow, reasoning, vision } = value
+  const previous = backend.models.get(model)
+  if (
+    previous &&
+    (previous.contextWindow !== contextWindow ||
+      previous.reasoning !== reasoning ||
+      previous.vision !== vision)
+  )
+    throw new Error(
+      i18n('Primary and fallback must use the same settings for the same model.'),
+    )
+
+  backend.models.set(model, { contextWindow, reasoning, vision })
+  backends.set(choice.selection, backend)
+  return `${id}/${model}`
+}
+
+async function resolveBackendAuth(
+  effects: T.Effects,
+  id: BackendId,
+  choice: BackendChoice,
+  onDisk: ProviderEntry | undefined,
+  profiles: Record<string, AuthProfile>,
+): Promise<BackendAuth> {
+  const profile = defaultKeyProfile(id)
+  if (choice.keySource === 'default') {
+    delete profiles[profile]
+    const auth = await defaultBackendAuth(effects, id)
+    if (auth) return auth
+    throw new Error(
+      i18n(
+        "The selected local backend's API key could not be read. Make sure it is installed, running, and up to date, then run Configure AI Provider again.",
+      ),
+    )
+  }
+
+  const saved = profiles[profile]
+  const apiKey =
+    choice.customKey ||
+    (saved?.type === 'token' && saved.token) ||
+    manualBackendKey(id, onDisk)
+  if (!apiKey)
+    throw new Error(
+      i18n('Enter a Custom API Key, or choose the other API Key option.'),
+    )
+
+  if (typeof apiKey === 'string')
+    profiles[profile] = { type: 'token', provider: id, token: apiKey }
+  return { auth: 'api-key', apiKey }
+}
+
+function updateModelRows(
+  existing: ModelRow[],
+  contextKey: (typeof LOCAL_BACKENDS)[BackendId]['contextKey'],
+  options: BackendChoice['models'],
+): ModelRow[] {
+  const rows = [...existing]
+  for (const [id, model] of options) {
+    const index = rows.findIndex((row) => row.id === id)
+    const row: ModelRow = { ...(rows[index] ?? { id, name: id }) }
+    row.input = [
+      ...(row.input ?? ['text']).filter((input) => input !== 'image'),
+      ...(model.vision ? ['image'] : []),
+    ]
+    row.reasoning = model.reasoning
+    if (model.contextWindow) row[contextKey] = model.contextWindow
+    else delete row[contextKey]
+    if (index === -1) rows.push(row)
+    else rows[index] = row
+  }
+  return rows
+}
 
 export const configureApiCredentials = sdk.Action.withInput(
   'configure-api-credentials',
@@ -466,18 +570,9 @@ export const configureApiCredentials = sdk.Action.withInput(
   // Pre-fill provider + model from the stored config. API keys are never echoed
   // back into the form (the field's `default: null` leaves them blank).
   async ({ effects }) => {
-    const model = modelRefs(
-      await openclawJson
-        .read((c) => c.agents?.defaults?.model)
-        .once()
-        .catch(() => undefined),
-    )
-
-    const providers =
-      (await openclawJson
-        .read((c) => c.models?.providers)
-        .once()
-        .catch(() => undefined)) ?? {}
+    const cfg = await openclawJson.read().once().catch(() => undefined)
+    const model = modelRefs(cfg?.agents?.defaults?.model)
+    const providers = cfg?.models?.providers ?? {}
     const profiles: Record<string, AuthProfile> =
       (await authProfilesJson
         .read((p) => p.profiles)
@@ -503,137 +598,49 @@ export const configureApiCredentials = sdk.Action.withInput(
     const existing: Record<string, AuthProfile> =
       (await authProfilesJson.read((p) => p.profiles).once()) ?? {}
 
-    const profiles: Record<string, AuthProfile> = { ...existing }
-    // Drop our managed cloud defaults; re-add only the providers selected below.
-    // Separately-created profiles (e.g. OAuth, named accounts) are preserved.
-    for (const p of MANAGED_PROVIDERS) delete profiles[`${p}:default`]
+    const backends = new Map<BackendId, BackendChoice>()
+    const cloudKeys = new Map<string, string>()
+    const primary = selectModel(input.primary, backends, cloudKeys)
+    const fallbackId = selectModel(input.fallback, backends, cloudKeys)
 
-    type LocalEntry = {
-      baseUrl: string
-      apiKey: SecretInput
-      api: string
-      timeoutSeconds: number
-      models: ModelRow[]
+    const profiles: Record<string, AuthProfile> = { ...existing }
+    // Drop our managed cloud defaults; re-add only the selected providers.
+    // Separately-created profiles (e.g. OAuth, named accounts) are preserved.
+    for (const provider of Object.keys(CLOUD_PROVIDER_KEY_ENV))
+      delete profiles[defaultKeyProfile(provider)]
+    for (const [provider, key] of cloudKeys) {
+      const profile = defaultKeyProfile(provider)
+      const previous = existing[profile]
+      const token = key || (previous?.type === 'token' && previous.token)
+      if (token) profiles[profile] = { type: 'token', provider, token }
     }
-    // models.providers entries for the selected local backend(s), deep-merged
-    // into openclaw.json. A backend the user has stopped using lingers
-    // harmlessly (inert once unreferenced; its dependency is dropped by
-    // dependencies.ts).
-    const providers: Record<string, LocalEntry> = {}
-    // The merge replaces `models` whole, so start from the rows on disk.
+
+    const providers: Providers = {}
     const existingProviders =
       (await openclawJson.read((c) => c.models?.providers).once()) ?? {}
-
-    const resolve = async (u: ProviderUnion): Promise<string | undefined> => {
-      if (u.selection === 'disabled') return undefined
-      const sel = u.selection
-
-      // Cloud provider — API key bridged to env via main.ts.
-      if ((MANAGED_PROVIDERS as readonly string[]).includes(sel)) {
-        const prev = existing[`${sel}:default`]
-        const key =
-          (u.value.apiKey ?? '').trim() ||
-          (prev?.type === 'token' ? prev.token : undefined)
-        if (key) {
-          profiles[`${sel}:default`] = {
-            type: 'token',
-            provider: sel,
-            token: key,
-          }
-        }
-        return `${sel}/${pickModel(u.value)}`
-      }
-
-      // A backend another package serves — a provider in models.providers.
-      const backend = LOCAL_BACKENDS[sel]
-      const model = (u.value.model ?? '').trim()
-      const onDisk = existingProviders[sel]
-      const profileId = customKeyProfile(sel)
-      let apiKey: SecretInput | null
-      if (u.value.keySource?.selection === 'custom') {
-        // A key of the user's own is saved as the backend's auth profile,
-        // which is also what tells the next start not to replace it with the
-        // dependency's. Blank keeps the one saved, or the one already in use.
-        const prev = existing[profileId]
-        const inUse =
-          onDisk?.apiKey !== PLACEHOLDER_KEY ? onDisk?.apiKey : undefined
-        const key =
-          (u.value.keySource.value.customKey ?? '').trim() ||
-          (prev?.type === 'token' && prev.token) ||
-          (typeof inUse === 'string' && inUse)
-        if (key) {
-          profiles[profileId] = { type: 'token', provider: sel, token: key }
-          apiKey = key
-        } else if (!backend.needsKey && inUse) {
-          // A SecretRef set by hand on a keyless backend. No start rewrites
-          // that backend's key, so it stays where it is.
-          apiKey = inUse
-        } else {
-          throw new Error(
-            i18n('Enter a Custom API Key, or choose the other API Key option.'),
-          )
-        }
-      } else {
-        delete profiles[profileId]
-        apiKey = await depApiKey(effects, sel)
-        if (!apiKey) {
-          throw new Error(
-            sel === 'maple'
-              ? i18n(
-                  'Maple Proxy has no API key to use. Make sure it is installed and has a key set in its Configure action, then run Configure AI Provider again — or choose Custom and enter a key here.',
-                )
-              : i18n(
-                  "The selected local backend's API key could not be read. Make sure it is installed, running, and up to date, then run Configure AI Provider again.",
-                ),
-          )
-        }
-      }
-      const baseUrl = await depApiBaseUrl(effects, sel)
-      if (!baseUrl) {
+    for (const [id, choice] of backends) {
+      const backend = LOCAL_BACKENDS[id]
+      const onDisk = existingProviders[id]
+      const auth = await resolveBackendAuth(effects, id, choice, onDisk, profiles)
+      const baseUrl = await depApiBaseUrl(effects, id)
+      if (!baseUrl)
         throw new Error(
           i18n(
             'The selected local backend is not yet reachable on the internal network. Make sure it is installed and running, then run Configure AI Provider again.',
           ),
         )
-      }
-      const entry: LocalEntry = providers[sel] ?? {
+      providers[id] = {
+        ...auth,
         baseUrl,
-        apiKey,
         api: backend.api,
         timeoutSeconds: 300,
-        models: [...(onDisk?.models ?? [])],
+        models: updateModelRows(
+          onDisk?.models ?? [],
+          backend.contextKey,
+          choice.models,
+        ),
       }
-      // Primary and fallback can be the same backend; the later choice wins.
-      entry.apiKey = apiKey
-      // Overriding models.providers disables auto-discovery, so the chosen model
-      // must be listed explicitly for OpenClaw to treat it as known. The form
-      // owns three things on its row: the backend's context key, `reasoning`,
-      // and `image` in `input`. Anything else (name, cost, compat) is the
-      // user's and stays.
-      if (model) {
-        const at = entry.models.findIndex((m) => m.id === model)
-        const row: ModelRow = {
-          ...(at === -1 ? { id: model, name: model } : entry.models[at]),
-        }
-        row.input = [
-          ...(row.input ?? ['text']).filter((i) => i !== 'image'),
-          ...(u.value.vision ? ['image'] : []),
-        ]
-        row.reasoning = !!u.value.reasoning
-        if (u.value.contextWindow) {
-          row[backend.contextKey] = u.value.contextWindow
-        } else {
-          delete row[backend.contextKey]
-        }
-        if (at === -1) entry.models.push(row)
-        else entry.models[at] = row
-      }
-      providers[sel] = entry
-      return `${sel}/${model}`
     }
-
-    const primary = await resolve(input.primary as ProviderUnion)
-    const fallbackId = await resolve(input.fallback as ProviderUnion)
 
     await authProfilesJson.write(effects, { profiles })
     await openclawJson.merge(effects, {

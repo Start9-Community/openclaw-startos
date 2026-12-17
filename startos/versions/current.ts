@@ -5,7 +5,7 @@ import { openclawJson } from '../fileModels/openclaw.json'
 import { removeAgentGuidance } from '../guidance'
 import { pinPluginForDowngrade } from '../plugins'
 import { removeServerState } from '../serverState'
-import { forgetSnapshotAutomation } from '../snapshotAutomation'
+import { restoreLegacySnapshotAutomation } from '../snapshotAutomation'
 import { retirePackageWorkspaceContent } from '../workspaceRetirement'
 
 const PREVIOUS = '2026.12.10'
@@ -105,12 +105,9 @@ export const current = VersionInfo.of({
       await openclawJson.merge(effects, {
         meta: { lastTouchedVersion: PREVIOUS },
       })
-      // Its image has no guidance file for the plugin to load, and it keeps
-      // the server snapshot in MEMORY.md: without the marker its first start
-      // points the daily automation back there.
       await removeAgentGuidance(effects)
+      await restoreLegacySnapshotAutomation(effects)
       await removeServerState()
-      await forgetSnapshotAutomation()
     },
   },
 })

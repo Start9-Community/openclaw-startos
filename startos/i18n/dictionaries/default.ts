@@ -200,8 +200,8 @@ const dict = {
   'Turn on if the model can think before it answers, so OpenClaw sends your thinking level to it.': 151,
   'Image Input': 152,
   'Turn on if the model accepts images.': 153,
-  'Maple Proxy has no API key to use. Make sure it is installed and has a key set in its Configure action, then run Configure AI Provider again — or choose Custom and enter a key here.': 154,
-  'The Maple API key OpenClaw sends.\n- Maple Proxy: the key set in Maple Proxy, followed when it changes\n- Custom: a key you enter here': 155,
+  'Primary and fallback must use the same API key when they share a provider.': 154,
+  'Which Maple API key to use.\n- Maple Proxy: let the proxy use the key configured there\n- Custom: send a key entered here': 155,
   'Maple Proxy': 156,
   Custom: 157,
   'Custom API Key': 158,
@@ -225,6 +225,8 @@ const dict = {
   'Shared Volumes': 172,
   'Not available: ${names}': 173,
   'Available to the agent in /mnt/volumes: ${names}': 174,
+  'Primary and fallback must use the same settings for the same model.': 175,
+  'Enter a model ID.': 176,
 } as const
 
 /**

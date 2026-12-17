@@ -109,6 +109,7 @@ export type ModelRow = z.infer<typeof modelRowShape>
 const providerEntryShape = z.looseObject({
   baseUrl: z.string().optional().catch(undefined),
   apiKey: secretInputSchema.optional().catch(undefined),
+  auth: z.string().optional().catch(undefined),
   api: z.string().optional().catch(undefined),
   timeoutSeconds: z.number().optional().catch(undefined),
   models: z.array(modelRowShape).optional().catch(undefined),

@@ -102,31 +102,12 @@ export async function runOpenclawCliStopped(
   )
 }
 
-/** The JSON file, and the field in it, where a dependency keeps its API key. */
-export type DependencyKeySource = {
-  volumeId: string
-  file: string
-  field: string
-}
+const credentialsSchema = z.object({ apiKey: z.string().min(1) })
 
-// The key a dependency publishes for its dependents (e.g. vLLM).
-const PUBLISHED_KEY: DependencyKeySource = {
-  volumeId: 'public',
-  file: 'credentials.json',
-  field: 'apiKey',
-}
-
-/**
- * Read the API key a dependency keeps on one of its volumes — by default the
- * one it publishes on `public` (e.g. vLLM's `credentials.json`). Mounts that
- * volume into a transient subcontainer via `Mounts.mountDependency` — reading
- * a dependency's volume needs no volume of our own. Returns null if
- * unavailable (dependency not installed/running, file missing, or no key).
- */
+/** Reads the dependency's published API key. Null when unavailable. */
 export async function readDependencyApiKey(
   effects: T.Effects,
   dependencyId: string,
-  source: DependencyKeySource = PUBLISHED_KEY,
 ): Promise<string | null> {
   try {
     return await sdk.SubContainer.withTemp(
@@ -134,21 +115,18 @@ export async function readDependencyApiKey(
       { imageId: 'openclaw' },
       sdk.Mounts.of().mountDependency({
         dependencyId,
-        volumeId: source.volumeId,
+        volumeId: 'public',
         subpath: null,
-        mountpoint: '/dependency',
+        mountpoint: '/public',
         readonly: true,
       }),
       `${dependencyId}-creds`,
       async (sub) => {
         const raw = await fs.readFile(
-          sub.subpath(`/dependency/${source.file}`),
+          sub.subpath('/public/credentials.json'),
           'utf8',
         )
-        const key = z.record(z.string(), z.unknown()).parse(JSON.parse(raw))[
-          source.field
-        ]
-        return typeof key === 'string' && key ? key : null
+        return credentialsSchema.parse(JSON.parse(raw)).apiKey
       },
     )
   } catch {

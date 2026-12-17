@@ -3,6 +3,7 @@ import { sdk } from './sdk'
 import { modelRefs, openclawJson } from './fileModels/openclaw.json'
 import { simplexJson } from './fileModels/simplex.json'
 import { signalJson } from './fileModels/signal.json'
+import { BackendId, LOCAL_BACKENDS } from './localBackends'
 import { SIGNAL_BRIDGE_ID } from './signal'
 import { SIMPLEX_BRIDGE_ID } from './simplex'
 
@@ -11,7 +12,7 @@ import { SIMPLEX_BRIDGE_ID } from './simplex'
 // explicit re-trigger needed. Keyed by the `provider/...` prefix, the key of
 // the backend in LOCAL_BACKENDS.
 const providerInUse =
-  (id: string) =>
+  (id: BackendId) =>
   async ({ effects }: { effects: T.Effects }) => {
     const model = modelRefs(
       await openclawJson.read((c) => c.agents?.defaults?.model).const(effects),
@@ -21,7 +22,7 @@ const providerInUse =
     )
   }
 
-const ollama = sdk.Dependency.optional('ollama', {
+const ollama = sdk.Dependency.optional(LOCAL_BACKENDS.ollama.packageId, {
   description: {
     en_US:
       'Optional: run local LLMs with Ollama. Select it as your backend in the Configure AI Provider action.',
@@ -36,7 +37,7 @@ const ollama = sdk.Dependency.optional('ollama', {
   enabled: providerInUse('ollama'),
 })
 
-const vllm = sdk.Dependency.optional('vllm', {
+const vllm = sdk.Dependency.optional(LOCAL_BACKENDS.vllm.packageId, {
   description: {
     en_US:
       "Optional: serve local LLMs through vLLM's OpenAI-compatible API. Select it as your backend in the Configure AI Provider action.",
@@ -51,7 +52,7 @@ const vllm = sdk.Dependency.optional('vllm', {
   enabled: providerInUse('vllm'),
 })
 
-const llamaCpp = sdk.Dependency.optional('llama-cpp', {
+const llamaCpp = sdk.Dependency.optional(LOCAL_BACKENDS['llama-cpp'].packageId, {
   description: {
     en_US:
       'Optional: run local GGUF models with llama.cpp. Select it as your backend in the Configure AI Provider action.',
@@ -66,7 +67,7 @@ const llamaCpp = sdk.Dependency.optional('llama-cpp', {
   enabled: providerInUse('llama-cpp'),
 })
 
-const mapleProxy = sdk.Dependency.optional('maple-proxy', {
+const mapleProxy = sdk.Dependency.optional(LOCAL_BACKENDS.maple.packageId, {
   description: {
     en_US:
       "Optional: use Maple's hosted models through Maple Proxy. Select it as your backend in the Configure AI Provider action; OpenClaw uses the API key set in Maple Proxy unless you enter another.",

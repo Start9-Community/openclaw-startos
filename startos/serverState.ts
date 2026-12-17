@@ -1,5 +1,5 @@
 import { SubContainer } from '@start9labs/start-sdk'
-import { access, rm, writeFile } from 'fs/promises'
+import { access, rm } from 'fs/promises'
 import { manifest } from './manifest'
 import { sdk } from './sdk'
 
@@ -8,18 +8,14 @@ import { sdk } from './sdk'
 // the agent where it is. It exists only while the owner has granted StartOS
 // access: without that every command below fails, and a file of errors is
 // worse than no file.
-export const SERVER_STATE_PATH = '/data/.startos/server-state.md'
 const SERVER_STATE_SUBPATH = '.startos/server-state.md'
+export const SERVER_STATE_PATH = `/data/${SERVER_STATE_SUBPATH}`
 
 // start-cli keeps its identity key next to its config (<HOME>/.startos), and
 // Login to StartOS runs it with HOME=/data. `developer.key.pem` and the
 // `.cookies.json` pair are the names before start-cli 1.1.0.
-export const START_CLI_AUTH_FILES = [
-  'id.key.pem',
-  'developer.key.pem',
-  '.cookies.json',
-  '.cookies.json.tmp',
-]
+const AUTH_FILES = ['id.key.pem', 'developer.key.pem', '.cookies.json']
+export const START_CLI_AUTH_FILES = [...AUTH_FILES, '.cookies.json.tmp']
 
 const exists = (subpath: string) =>
   access(sdk.volumes.main.subpath(subpath)).then(
@@ -29,7 +25,7 @@ const exists = (subpath: string) =>
 
 /** Whether Login to StartOS has been run and not revoked: start-cli holds a key. */
 export async function hasStartOsAccess(): Promise<boolean> {
-  for (const file of START_CLI_AUTH_FILES.slice(0, 3))
+  for (const file of AUTH_FILES)
     if (await exists(`.startos/${file}`)) return true
   return false
 }
@@ -68,14 +64,36 @@ export async function writeServerState(
         : `_Command failed (exit ${result.exitCode}): ${String(result.stderr).trim()}_`
     sections.push(`## ${label}\n\n\`\`\`\n${output}\n\`\`\``)
   }
-  await writeFile(
-    sdk.volumes.main.subpath(SERVER_STATE_SUBPATH),
-    `# Server State Snapshot\n\n_Captured at startup: ${new Date().toISOString()}_\n\n${sections.join('\n\n')}\n`,
+  await subcontainer.execFail(
+    [
+      'node',
+      '-e',
+      `
+        const { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs')
+        const { dirname, join } = require('node:path')
+        const [target, ...credentials] = process.argv.slice(1)
+        const hasAccess = () => credentials.some(existsSync)
+        const snapshot = readFileSync(0)
+        const dir = mkdtempSync(join(dirname(target), '.snapshot-'))
+        const temp = join(dir, 'snapshot')
+        try {
+          writeFileSync(temp, snapshot, { mode: 0o600 })
+          if (hasAccess()) {
+            renameSync(temp, target)
+            if (!hasAccess()) rmSync(target, { force: true })
+          }
+        } finally {
+          rmSync(dir, { force: true, recursive: true })
+        }
+      `,
+      SERVER_STATE_PATH,
+      ...AUTH_FILES.map((file) => `/data/.startos/${file}`),
+    ],
+    {
+      user: 'node',
+      input: `# Server State Snapshot\n\n_Captured at: ${new Date().toISOString()}_\n\n${sections.join('\n\n')}\n`,
+    },
   )
-  // Written here as root; the agent refreshes it as `node`.
-  await subcontainer.exec(['chown', 'node:node', SERVER_STATE_PATH], {
-    user: 'root',
-  })
 }
 
 export async function removeServerState(): Promise<void> {

@@ -1,45 +1,33 @@
 import { T } from '@start9labs/start-sdk'
-import { authProfilesJson } from './fileModels/authProfiles.json'
-import { openclawJson } from './fileModels/openclaw.json'
+import {
+  authProfilesJson,
+  defaultKeyProfile,
+} from './fileModels/authProfiles.json'
+import {
+  openclawJson,
+  ProviderEntry,
+  SecretInput,
+} from './fileModels/openclaw.json'
 import { sdk } from './sdk'
-import { DependencyKeySource, readDependencyApiKey } from './utils'
+import { readDependencyApiKey } from './utils'
 
-// Backends served by another StartOS package route to it over the LXC bridge.
-// Configure AI Provider writes a `models.providers.<id>` entry pointing at the
-// dependency's resolved bridge endpoint (`depApiBaseUrl` + `path`); the union
-// key is also the `provider/model` prefix, and `packageId` is the dependency
-// dependencies.ts gates on. Ollama uses its native API (`api: "ollama"`, NO
-// `/v1` — `/v1` breaks tool calling); the rest are OpenAI-compatible (`/v1`).
-// needsKey backends read a real key off the dependency's volume — the published
-// `public/credentials.json` unless `keySource` says otherwise; the rest take
-// any value. On every one the form also offers a key of the user's own, saved
-// as the backend's auth profile (`customKeyProfile`); while that profile
-// exists the dependency's key is left alone. String-literal host and interface
-// ids because these are optional runtime deps, not npm `-startos` packages
-// whose constants we could import.
-export const LOCAL_BACKENDS: Record<
-  string,
-  {
-    packageId: string
-    path: string
-    api: string
-    needsKey: boolean
-    keySource?: DependencyKeySource
-    hostId: string
-    interfaceId: string
-    // The model-row key the form's Context Window field writes — whichever
-    // one moves the budget OpenClaw works to. Where OpenClaw probes the server
-    // (Ollama, llama.cpp) only `contextTokens` does: it keeps the budget at
-    // what it detected whatever `contextWindow` says, and on Ollama caps it at
-    // 32,768. Where it does not probe, `contextWindow` is the budget.
-    contextKey: 'contextWindow' | 'contextTokens'
-  }
-> = {
+type Backend = {
+  packageId: string
+  path: string
+  api: string
+  defaultKey: 'published' | 'placeholder' | 'proxy'
+  hostId: string
+  interfaceId: string
+  contextKey: 'contextWindow' | 'contextTokens'
+}
+
+/** Backends served by other StartOS packages, keyed by OpenClaw provider ID. */
+export const LOCAL_BACKENDS = {
   ollama: {
     packageId: 'ollama',
     path: '',
     api: 'ollama',
-    needsKey: false,
+    defaultKey: 'placeholder',
     hostId: 'api-multi',
     interfaceId: 'api',
     contextKey: 'contextTokens',
@@ -48,7 +36,7 @@ export const LOCAL_BACKENDS: Record<
     packageId: 'vllm',
     path: '/v1',
     api: 'openai-completions',
-    needsKey: true,
+    defaultKey: 'published',
     hostId: 'api-multi',
     interfaceId: 'api',
     contextKey: 'contextWindow',
@@ -59,36 +47,50 @@ export const LOCAL_BACKENDS: Record<
     packageId: 'llama-cpp',
     path: '/v1',
     api: 'openai-completions',
-    needsKey: true,
+    defaultKey: 'published',
     hostId: 'api-key',
     interfaceId: 'openai-api',
     contextKey: 'contextTokens',
   },
-  // Maple Proxy forwards to Maple's hosted enclaves, so this one is not local
-  // inference. The proxy spends its own key only on a request that carries
-  // none, and OpenClaw always sends one, so the key to send is the proxy's
-  // own: `MAPLE_API_KEY` in the `store.json` on its `main` volume (it publishes
-  // no `credentials.json`). Its model list carries no context window.
   maple: {
     packageId: 'maple-proxy',
     path: '/v1',
     api: 'openai-completions',
-    needsKey: true,
-    keySource: { volumeId: 'main', file: 'store.json', field: 'MAPLE_API_KEY' },
+    defaultKey: 'proxy',
     hostId: 'api-multi',
     interfaceId: 'api',
     contextKey: 'contextWindow',
   },
+} as const satisfies Record<string, Backend>
+
+export type BackendId = keyof typeof LOCAL_BACKENDS
+
+export const isLocalBackend = (id: string): id is BackendId =>
+  Object.hasOwn(LOCAL_BACKENDS, id)
+
+const PLACEHOLDER_KEY = 'startos'
+
+export type BackendAuth = {
+  auth: 'api-key' | 'none' | undefined
+  apiKey: SecretInput | undefined
 }
 
-/** What a backend that needs no key is sent; OpenClaw will not run without one. */
-export const PLACEHOLDER_KEY = 'startos'
-
-/** The auth profile holding a key the user entered for this backend. */
-export const customKeyProfile = (id: string) => `${id}:default`
+export function manualBackendKey(
+  id: BackendId,
+  entry: ProviderEntry | undefined,
+) {
+  const key = entry?.apiKey
+  if (
+    LOCAL_BACKENDS[id].defaultKey === 'published' ||
+    entry?.auth === 'none' ||
+    key === PLACEHOLDER_KEY
+  )
+    return undefined
+  return key
+}
 
 /** The backend's OpenAI/Ollama base URL over the LXC bridge, or undefined. */
-export const depApiBaseUrl = async (effects: T.Effects, id: string) => {
+export const depApiBaseUrl = async (effects: T.Effects, id: BackendId) => {
   const { packageId, hostId, interfaceId, path } = LOCAL_BACKENDS[id]
   const url = await sdk.host
     .get(effects, { hostId, packageId }, (host) => {
@@ -107,41 +109,46 @@ export const depApiBaseUrl = async (effects: T.Effects, id: string) => {
   return url ? `${url}${path}` : undefined
 }
 
-/** The key to send the backend: the dependency's own key, or a placeholder. */
-export const depApiKey = async (effects: T.Effects, id: string) => {
-  const { needsKey, packageId, keySource } = LOCAL_BACKENDS[id]
-  return needsKey
-    ? readDependencyApiKey(effects, packageId, keySource)
-    : PLACEHOLDER_KEY
+export async function defaultBackendAuth(
+  effects: T.Effects,
+  id: BackendId,
+): Promise<BackendAuth | null> {
+  const backend = LOCAL_BACKENDS[id]
+  switch (backend.defaultKey) {
+    case 'proxy':
+      // Maple Proxy uses its configured key only without a Bearer header.
+      return { auth: 'none', apiKey: undefined }
+    case 'placeholder':
+      return { auth: undefined, apiKey: PLACEHOLDER_KEY }
+    case 'published': {
+      const apiKey = await readDependencyApiKey(effects, backend.packageId)
+      return apiKey ? { auth: 'api-key', apiKey } : null
+    }
+  }
 }
 
-/**
- * Repoint every configured local backend at its current address and key.
- * openclaw.json holds both as literals written by Configure AI Provider, so
- * they go stale when a backend moves its API to another host or rotates its
- * key. Unresolvable values are left as they are. A key the user entered in
- * the action comes from its auth profile instead of the backend.
- */
+/** Re-resolves bridge addresses and published keys. Keeps unresolved values. */
 export async function refreshLocalBackends(effects: T.Effects): Promise<void> {
   const providers =
     (await openclawJson.read((c) => c.models?.providers).once()) ?? {}
   const profiles = (await authProfilesJson.read((p) => p.profiles).once()) ?? {}
-  const updates: Record<string, { baseUrl?: string; apiKey?: string }> = {}
+  const updates: Record<string, Partial<ProviderEntry>> = {}
 
   for (const [id, entry] of Object.entries(providers)) {
-    if (!(id in LOCAL_BACKENDS) || !entry) continue
+    if (!isLocalBackend(id) || !entry) continue
     const baseUrl = await depApiBaseUrl(effects, id)
-    // A keyless backend's key is the user's to set; only a published one heals.
-    const custom = profiles[customKeyProfile(id)]
-    const apiKey =
+    const custom = profiles[defaultKeyProfile(id)]
+    const auth =
       custom?.type === 'token'
-        ? custom.token
-        : LOCAL_BACKENDS[id].needsKey
-          ? await depApiKey(effects, id)
+        ? { auth: 'api-key', apiKey: custom.token }
+        : LOCAL_BACKENDS[id].defaultKey === 'published'
+          ? await defaultBackendAuth(effects, id)
           : null
     const update = {
       ...(baseUrl && baseUrl !== entry.baseUrl ? { baseUrl } : {}),
-      ...(apiKey && apiKey !== entry.apiKey ? { apiKey } : {}),
+      ...(auth && (auth.apiKey !== entry.apiKey || auth.auth !== entry.auth)
+        ? auth
+        : {}),
     }
     if (Object.keys(update).length) updates[id] = update
   }
