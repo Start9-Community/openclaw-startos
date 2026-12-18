@@ -46,7 +46,7 @@ COPY guidance/STARTOS.md /opt/startos/guidance/STARTOS.md
 
 # Writes the server snapshot (see startos/serverState.ts). The package runs it
 # at start and the daily automation runs it as a command. Root-owned too.
-COPY bin/server-state.mjs /opt/startos/bin/server-state.mjs
+COPY bin/server-state.mjs bin/server-state-contract.ts /opt/startos/bin/
 
 # Set runtime environment variables
 ENV NODE_ENV=production

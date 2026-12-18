@@ -16,15 +16,16 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import {
+  AUTH_FILES,
+  SERVER_STATE_SUBPATH,
+  START_CLI_DIR,
+  START_CLI_HOME as HOME,
+} from './server-state-contract.ts'
 
-// start-cli keeps its config and key under <HOME>/.startos.
-const HOME = '/data'
-const TARGET = `${HOME}/.startos/server-state.md`
-
-// Keep in step with AUTH_FILES in startos/serverState.ts.
-const KEYS = ['id.key.pem', 'developer.key.pem', '.cookies.json']
+const TARGET = `${HOME}/${SERVER_STATE_SUBPATH}`
 const hasAccess = () =>
-  KEYS.some((file) => existsSync(`${HOME}/.startos/${file}`))
+  AUTH_FILES.some((file) => existsSync(`${HOME}/${START_CLI_DIR}/${file}`))
 
 const SECTIONS = [
   ['Server Metrics', ['server', 'metrics']],
@@ -74,8 +75,8 @@ try {
   if (hasAccess()) {
     renameSync(temp, TARGET)
     if (!hasAccess()) rmSync(TARGET, { force: true })
+    else console.log(`Server snapshot written to ${TARGET}`)
   }
 } finally {
   rmSync(dir, { force: true, recursive: true })
 }
-console.log(`Server snapshot written to ${TARGET}`)

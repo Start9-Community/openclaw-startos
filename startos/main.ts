@@ -3,7 +3,7 @@ import { installRootCA } from './actions/loginToOs'
 import {
   authProfilesJson,
   CLOUD_PROVIDER_KEY_ENV,
-  defaultKeyProfile,
+  providerToken,
 } from './fileModels/authProfiles.json'
 import { openclawJson } from './fileModels/openclaw.json'
 import { startCliConfigYaml } from './fileModels/startCliConfig.yaml'
@@ -50,10 +50,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
     (await authProfilesJson.read((p) => p.profiles).const(effects)) ?? {}
   const providerKeyEnv: Record<string, string> = {}
   for (const [provider, varName] of Object.entries(CLOUD_PROVIDER_KEY_ENV)) {
-    const profile = profiles[defaultKeyProfile(provider)]
-    if (profile?.type === 'token' && profile.token) {
-      providerKeyEnv[varName] = profile.token
-    }
+    const token = providerToken(profiles, provider)
+    if (token) providerKeyEnv[varName] = token
   }
 
   // Get the OS IP to construct the host URL

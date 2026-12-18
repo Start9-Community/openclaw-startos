@@ -109,7 +109,7 @@ One volume, holding the agent and everything it knows, plus whatever shared volu
 | None    | Present, still as the package wrote it                          | Removed, and the marker with it                                          |
 | None    | Present, prompt or command edited                               | Left alone                                                               |
 
-The package recognizes its automation by the declaration key `startos:server-state-snapshot` or, for the one doctor made of the pre-2026.11 heartbeat, by a prompt that is word for word the package's; never by name. It is untouched while its payload is the package's command or that old prompt; with anything else it is the owner's.
+The package recognizes its automation by the declaration key `startos:server-state-snapshot`. For the unkeyed job converted from the old prompt, it records the job ID before conversion. A separate job that runs the same command is not package-owned. Changing the payload leaves the job under the owner's control; changing only its schedule keeps it eligible for conversion.
 
 ### Shared volumes
 
@@ -216,7 +216,7 @@ A final Doctor failure aborts the update with Doctor's output. StartOS rolls bac
 
 **Updating to 2026.12.13:0 hands the default agent's workspace back.** Earlier releases copied `SOUL.md` and `IDENTITY.md` over the owner's on every update and kept the server snapshot in `MEMORY.md`. The update removes a recognizable package snapshot from `MEMORY.md`, preserving text before and after it. A `SOUL.md` identical to one a release shipped is replaced by the same text without its `MEMORY.md` and `start-cli` instructions, which the guidance now carries; it is not deleted, because OpenClaw reports a missing `SOUL.md` to the agent instead of recreating it. An edited `SOUL.md` and any `IDENTITY.md` are left as they are.
 
-**Going back is supported to 2026.12.13, and from there to 2026.12.10; nothing older.** 2026.12.17 leaves the state database at the schema both older releases read. It migrates the agent database from schema 47 to 48, which OpenClaw marks as readable by every build from schema 43 on, so they open it as it is. Each step puts back two things the older OpenClaw does not accept. It reinstalls the Signal plugin build that release shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The step to 2026.12.10 also removes the package's guidance entry and the snapshot file, and turns an unchanged snapshot automation back into the agent turn that refreshes `MEMORY.md`, since that image has no snapshot script. It keeps the schedule, and does not restore an automation the owner deleted or change an edited one. Maple Proxy is not a managed provider in 2026.12.10. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
+**Going back is supported to 2026.12.13, and from there to 2026.12.10; nothing older.** 2026.12.17 leaves the state database at the schema both older releases read. It migrates the agent database from schema 47 to 48, which OpenClaw marks as readable by every build from schema 43 on, so they open it as it is. Each step puts back two things the older OpenClaw does not accept. It reinstalls the Signal plugin build that release shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The step to 2026.12.10 also removes the package's guidance entry and the snapshot file, and turns an unchanged snapshot automation back into the agent turn that refreshes `MEMORY.md`, since that image has no snapshot script. It keeps the schedule, and does not restore an automation the owner deleted or change an edited one. If this best-effort restore fails, the downgrade continues; the old image cannot run the snapshot command. Maple Proxy is not a managed provider in 2026.12.10. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
 
 ## Actions
 
@@ -308,13 +308,13 @@ Runs one of OpenClaw's own maintenance commands against the stopped service and 
 
 Three, two of them blocking.
 
-| Task                  | Severity   | Raised when                                                                        | Cleared when                                 |
-| --------------------- | ---------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
-| Set Gateway Password  | `critical` | Any init that finds no password                                                    | The action runs                              |
-| Configure AI Provider | `critical` | Any init that finds no stored key and no primary model on a package-served backend | The action runs, or an init finds a provider |
-| Login to StartOS      | `optional` | Install                                                                            | The action runs                              |
+| Task                  | Severity   | Raised when                       | Cleared when                                          |
+| --------------------- | ---------- | --------------------------------- | ----------------------------------------------------- |
+| Set Gateway Password  | `critical` | An init finds no password         | The action runs                                       |
+| Configure AI Provider | `critical` | An init finds no configured model | The action saves, or an init finds a configured model |
+| Login to StartOS      | `optional` | Install                           | The action runs                                       |
 
-`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
+`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. Provider setup requires at least one configured model among the primary and fallback choices; credentials kept for an unselected provider do not count. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
 
 ## Health Checks
 

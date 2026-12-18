@@ -171,6 +171,14 @@ export function modelRefs(
   return typeof model === 'string' ? { primary: model } : (model ?? {})
 }
 
+export function splitModelId(id: string | undefined) {
+  if (!id) return undefined
+  const i = id.indexOf('/')
+  return i === -1
+    ? { provider: 'anthropic', model: id }
+    : { provider: id.slice(0, i), model: id.slice(i + 1) }
+}
+
 export const openclawJson = FileHelper.json(
   { base: sdk.volumes.main, subpath: '.openclaw/openclaw.json' },
   shape,

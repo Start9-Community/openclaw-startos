@@ -1,12 +1,16 @@
 import { T } from '@start9labs/start-sdk'
 import {
+  AuthProfile,
   authProfilesJson,
-  defaultKeyProfile,
+  CLOUD_PROVIDER_KEY_ENV,
+  providerToken,
 } from './fileModels/authProfiles.json'
 import {
+  modelRefs,
   openclawJson,
   ProviderEntry,
   SecretInput,
+  splitModelId,
 } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
 import { readDependencyApiKey } from './utils'
@@ -67,6 +71,29 @@ export type BackendId = keyof typeof LOCAL_BACKENDS
 
 export const isLocalBackend = (id: string): id is BackendId =>
   Object.hasOwn(LOCAL_BACKENDS, id)
+
+export type Providers = Record<string, ProviderEntry | undefined>
+
+/** Checks package-managed selections. OpenClaw owns unmanaged provider setup. */
+export function hasConfiguredModel(
+  selected: ReturnType<typeof modelRefs>,
+  providers: Providers,
+  profiles: Record<string, AuthProfile>,
+): boolean {
+  return [selected.primary, ...(selected.fallbacks ?? [])].some((ref) => {
+    const model = splitModelId(ref)
+    if (!model?.provider || !model.model) return false
+    const { provider } = model
+    const entry = providers[provider]
+    if (isLocalBackend(provider)) return !!entry?.baseUrl
+    if (!Object.hasOwn(CLOUD_PROVIDER_KEY_ENV, provider)) return true
+    return !!(
+      providerToken(profiles, provider) ||
+      entry?.apiKey ||
+      entry?.baseUrl
+    )
+  })
+}
 
 const PLACEHOLDER_KEY = 'startos'
 
@@ -137,13 +164,12 @@ export async function refreshLocalBackends(effects: T.Effects): Promise<void> {
   for (const [id, entry] of Object.entries(providers)) {
     if (!isLocalBackend(id) || !entry) continue
     const baseUrl = await depApiBaseUrl(effects, id)
-    const custom = profiles[defaultKeyProfile(id)]
-    const auth =
-      custom?.type === 'token'
-        ? { auth: 'api-key', apiKey: custom.token }
-        : LOCAL_BACKENDS[id].defaultKey === 'published'
-          ? await defaultBackendAuth(effects, id)
-          : null
+    const custom = providerToken(profiles, id)
+    const auth = custom
+      ? { auth: 'api-key', apiKey: custom }
+      : LOCAL_BACKENDS[id].defaultKey === 'published'
+        ? await defaultBackendAuth(effects, id)
+        : null
     const update = {
       ...(baseUrl && baseUrl !== entry.baseUrl ? { baseUrl } : {}),
       ...(auth && (auth.apiKey !== entry.apiKey || auth.auth !== entry.auth)

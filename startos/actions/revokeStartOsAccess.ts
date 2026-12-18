@@ -1,12 +1,8 @@
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { removeServerState, START_CLI_AUTH_FILES } from '../serverState'
+import { removeServerState, START_CLI_AUTH_PATHS } from '../serverState'
 import { mainMounts } from '../utils'
 import { installRootCA, reconcileStartOsAccess } from './loginToOs'
-
-const startCliAuthPaths = START_CLI_AUTH_FILES.map(
-  (file) => `/data/.startos/${file}`,
-)
 
 export const revokeStartOsAccess = sdk.Action.withoutInput(
   'revoke-startos-access',
@@ -46,7 +42,7 @@ export const revokeStartOsAccess = sdk.Action.withoutInput(
           console.warn(String(e))
         }
 
-        await subc.execFail(['rm', '-f', ...startCliAuthPaths], {
+        await subc.execFail(['rm', '-f', ...START_CLI_AUTH_PATHS], {
           user: 'root',
         })
         // The snapshot exists only while access does.

@@ -14,6 +14,16 @@ export const CLOUD_PROVIDER_KEY_ENV = {
 
 export const defaultKeyProfile = (provider: string) => `${provider}:default`
 
+export function providerToken(
+  profiles: Record<string, AuthProfile>,
+  provider: string,
+): string | undefined {
+  const profile = profiles[defaultKeyProfile(provider)]
+  return profile?.type === 'token' && typeof profile.token === 'string'
+    ? profile.token || undefined
+    : undefined
+}
+
 // OpenClaw profile types
 const tokenProfileShape = z.looseObject({
   type: z.literal('token'),

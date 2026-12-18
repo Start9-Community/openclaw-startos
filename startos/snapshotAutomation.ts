@@ -1,9 +1,15 @@
 import { T } from '@start9labs/start-sdk'
-import { access, mkdir, rm, writeFile } from 'fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'fs/promises'
 import { dirname } from 'path'
+import {
+  COMMAND_ARGV,
+  DECLARATION_KEY,
+  isSnapshotCommand,
+  START_CLI_DIR,
+} from '../bin/server-state-contract'
 import { openclawJson } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
-import { hasStartOsAccess, SERVER_STATE_COMMAND } from './serverState'
+import { hasStartOsAccess } from './serverState'
 import { mainMounts, OPENCLAW_CLI_ENV } from './utils'
 
 // The daily automation that refreshes the server snapshot. Its payload is a
@@ -12,14 +18,8 @@ import { mainMounts, OPENCLAW_CLI_ENV } from './utils'
 // granted StartOS access. An automation the owner has edited is theirs and is
 // left alone.
 
-// Present once the automation exists, so one the owner later removes stays
-// removed. Cleared when access goes, so granting it again adds the job back.
-const MARKER = sdk.volumes.main.subpath('.startos/snapshot-automation')
-
-// Makes a repeated add update the one job instead of creating another.
-const DECLARATION_KEY = 'startos:server-state-snapshot'
-
-const COMMAND_ARGV = JSON.stringify(SERVER_STATE_COMMAND)
+// Presence preserves dismissal. The contents identify an adopted unkeyed job.
+const MARKER = sdk.volumes.main.subpath(`${START_CLI_DIR}/snapshot-automation`)
 
 // Through 2026.12.10 the automation was an agent turn with this prompt, which
 // had the agent refresh a snapshot kept in MEMORY.md. Before OpenClaw 2026.11
@@ -45,21 +45,20 @@ export type CronCli = (args: string[]) => Promise<{
 type Job = {
   id: string
   declarationKey?: string | null
-  payload?: { kind?: unknown; message?: unknown; argv?: unknown }
+  payload?: Record<string, unknown>
 }
 
 const isLegacy = (job: Job) => job.payload?.message === LEGACY_SNAPSHOT_PROMPT
-const isCommand = (job: Job) =>
-  job.payload?.kind === 'command' &&
-  JSON.stringify(job.payload.argv) === COMMAND_ARGV
-/** Still as the package wrote it: the old prompt, or the snapshot command. */
-const untouched = (job: Job) => isLegacy(job) || isCommand(job)
+const untouched = (job: Job) => isLegacy(job) || isSnapshotCommand(job.payload)
 
-const exists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false,
-  )
+async function readSnapshotMarker(): Promise<string | null> {
+  try {
+    return (await readFile(MARKER, 'utf8')).trim()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
 
 /** Whether the config holds a heartbeat with a prompt (2026.9.4 wrote the snapshot prompt there). */
 export async function heartbeatHasPrompt(): Promise<boolean> {
@@ -95,14 +94,18 @@ export async function restoreLegacySnapshotAutomation(
           import {
             loadCronStore, resolveCronStorePathAsync, saveCronStore,
           } from 'openclaw/plugin-sdk/cron-store-runtime'
-          const { key, argv, legacy } = JSON.parse(readFileSync(0, 'utf8'))
+          import {
+            DECLARATION_KEY, isSnapshotCommand,
+          } from '/opt/startos/bin/server-state-contract.ts'
+          const { legacyJobId, legacy } = JSON.parse(readFileSync(0, 'utf8'))
           const path = await resolveCronStorePathAsync()
           const store = await loadCronStore(path)
           let changed = false
           for (const job of store.jobs) {
-            if (job.declarationKey && job.declarationKey !== key) continue
-            if (job.payload?.kind !== 'command') continue
-            if (JSON.stringify(job.payload.argv) !== argv) continue
+            const owned = job.declarationKey
+              ? job.declarationKey === DECLARATION_KEY
+              : job.id === legacyJobId
+            if (!owned || !isSnapshotCommand(job.payload)) continue
             const { toolsAllow } = job.payload
             job.payload = {
               kind: 'agentTurn',
@@ -119,8 +122,7 @@ export async function restoreLegacySnapshotAutomation(
           env: OPENCLAW_CLI_ENV,
           user: 'node',
           input: JSON.stringify({
-            key: DECLARATION_KEY,
-            argv: COMMAND_ARGV,
+            legacyJobId: await readSnapshotMarker(),
             legacy: LEGACY_SNAPSHOT_PROMPT,
           }),
         },
@@ -129,9 +131,9 @@ export async function restoreLegacySnapshotAutomation(
   )
 }
 
-export async function markSnapshotAutomation(): Promise<void> {
+export async function markSnapshotAutomation(legacyJobId = ''): Promise<void> {
   await mkdir(dirname(MARKER), { recursive: true })
-  await writeFile(MARKER, '')
+  await writeFile(MARKER, legacyJobId)
 }
 
 // For a few seconds after it reports healthy, the gateway refuses writes to an
@@ -192,25 +194,35 @@ async function addSnapshotJob(cli: CronCli): Promise<boolean> {
  * the gateway: when it cannot be reached nothing changes, and the next start
  * reconciles.
  *
- * The package's own job is one carrying its declaration key or, for the job
- * doctor made of the old heartbeat (which has no key), one still exactly as
- * the package wrote it. Either is the package's to change or remove only
- * while it is untouched; never match a job by name, which upstream chooses.
+ * Jobs belong to the package by declaration key or recorded legacy ID.
+ * Only an exact, unambiguous old prompt can establish legacy ownership.
  */
 export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
   const jobs = await listJobs(cli)
   if (!jobs) return
+  const marker = await readSnapshotMarker()
   const keyed = jobs.filter((job) => job.declarationKey === DECLARATION_KEY)
-  const converted = jobs.filter((job) => !job.declarationKey && untouched(job))
+  const unkeyed = jobs.filter((job) => !job.declarationKey)
+  const legacy = unkeyed.filter(isLegacy)
+  const legacyJob = marker
+    ? unkeyed.find((job) => job.id === marker)
+    : legacy.length === 1
+      ? legacy[0]
+      : undefined
+  if (legacyJob && marker !== legacyJob.id)
+    await markSnapshotAutomation(legacyJob.id)
 
   if (!(await hasStartOsAccess())) {
-    for (const job of [...keyed.filter(untouched), ...converted])
-      await cron(cli, ['rm', job.id])
-    await rm(MARKER, { force: true })
+    for (const job of keyed.filter(untouched)) await cron(cli, ['rm', job.id])
+    if (
+      !legacyJob ||
+      (untouched(legacyJob) && (await cron(cli, ['rm', legacyJob.id])).ok)
+    )
+      await rm(MARKER, { force: true })
     return
   }
 
-  const existing = keyed.length ? keyed : converted
+  const existing = legacyJob && !keyed.length ? [legacyJob] : keyed
   // An agent turn from an earlier release becomes the command, in place: the
   // schedule the owner set stays.
   for (const job of existing)
@@ -222,8 +234,12 @@ export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
         COMMAND_ARGV,
         '--no-idle-only',
       ])
-  if (keyed.length) for (const job of converted) await cron(cli, ['rm', job.id])
-  if (existing.length) return markSnapshotAutomation()
-  if (await exists(MARKER)) return
+  if (keyed.length && legacyJob && untouched(legacyJob))
+    await cron(cli, ['rm', legacyJob.id])
+  if (existing.length) {
+    if (marker === null && !legacyJob) await markSnapshotAutomation()
+    return
+  }
+  if (marker !== null || legacy.length) return
   if (await addSnapshotJob(cli)) await markSnapshotAutomation()
 }
