@@ -24,7 +24,7 @@ export const current = VersionInfo.of({
 - Idle chats compact by themselves, after saving what matters to memory.
 - Stricter access checks for tools, device pairing and automations.
 - Your agent's SOUL.md, IDENTITY.md and MEMORY.md are now yours alone: updates no longer overwrite them, and the server snapshot moved out of MEMORY.md into a file of its own.
-- The server snapshot and its daily automation now exist only while Login to StartOS is in effect.
+- The server snapshot and its daily automation now exist only while Login to StartOS is in effect, and the daily refresh no longer uses your AI model.
 
 [Full upstream release notes](https://github.com/openclaw/openclaw/releases)`,
     es_ES: `Actualiza OpenClaw de 2026.12.10 a 2026.12.13.
@@ -38,7 +38,7 @@ export const current = VersionInfo.of({
 - Los chats inactivos se compactan solos, tras guardar lo importante en la memoria.
 - Comprobaciones de acceso más estrictas para herramientas, emparejamiento de dispositivos y automatizaciones.
 - Los archivos SOUL.md, IDENTITY.md y MEMORY.md de tu agente ahora son solo tuyos: las actualizaciones ya no los sobrescriben, y la instantánea del servidor ha pasado de MEMORY.md a un archivo propio.
-- La instantánea del servidor y su automatización diaria ahora solo existen mientras esté vigente Iniciar sesión en StartOS.
+- La instantánea del servidor y su automatización diaria ahora solo existen mientras esté vigente Iniciar sesión en StartOS, y la actualización diaria ya no usa tu modelo de IA.
 
 [Notas de la versión completas](https://github.com/openclaw/openclaw/releases)`,
     de_DE: `Aktualisiert OpenClaw von 2026.12.10 auf 2026.12.13.
@@ -52,7 +52,7 @@ export const current = VersionInfo.of({
 - Inaktive Chats werden von selbst komprimiert, nachdem das Wichtige im Gedächtnis gespeichert wurde.
 - Strengere Zugriffsprüfungen für Tools, Gerätekopplung und Automatisierungen.
 - SOUL.md, IDENTITY.md und MEMORY.md deines Agenten gehören jetzt allein dir: Updates überschreiben sie nicht mehr, und der Server-Snapshot ist aus MEMORY.md in eine eigene Datei umgezogen.
-- Den Server-Snapshot und seine tägliche Automatisierung gibt es nur noch, solange „Bei StartOS anmelden“ in Kraft ist.
+- Den Server-Snapshot und seine tägliche Automatisierung gibt es nur noch, solange „Bei StartOS anmelden“ in Kraft ist, und die tägliche Aktualisierung nutzt dein KI-Modell nicht mehr.
 
 [Vollständige Versionshinweise](https://github.com/openclaw/openclaw/releases)`,
     pl_PL: `Aktualizuje OpenClaw z 2026.12.10 do 2026.12.13.
@@ -66,7 +66,7 @@ export const current = VersionInfo.of({
 - Nieaktywne czaty kompaktują się same, po zapisaniu najważniejszych rzeczy w pamięci.
 - Bardziej rygorystyczne kontrole dostępu dla narzędzi, parowania urządzeń i automatyzacji.
 - Pliki SOUL.md, IDENTITY.md i MEMORY.md agenta należą teraz tylko do Ciebie: aktualizacje już ich nie nadpisują, a migawka serwera została przeniesiona z MEMORY.md do osobnego pliku.
-- Migawka serwera i jej codzienna automatyzacja istnieją teraz tylko wtedy, gdy obowiązuje Zaloguj się do StartOS.
+- Migawka serwera i jej codzienna automatyzacja istnieją teraz tylko wtedy, gdy obowiązuje Zaloguj się do StartOS, a codzienne odświeżanie nie korzysta już z Twojego modelu AI.
 
 [Pełne informacje o wydaniu](https://github.com/openclaw/openclaw/releases)`,
     fr_FR: `Met à jour OpenClaw de 2026.12.10 vers 2026.12.13.
@@ -80,7 +80,7 @@ export const current = VersionInfo.of({
 - Les discussions inactives se compactent d'elles-mêmes, après avoir enregistré l'essentiel en mémoire.
 - Contrôles d'accès plus stricts pour les outils, l'appairage des appareils et les automatisations.
 - Les fichiers SOUL.md, IDENTITY.md et MEMORY.md de votre agent n'appartiennent plus qu'à vous : les mises à jour ne les écrasent plus, et l'instantané du serveur a quitté MEMORY.md pour un fichier à part.
-- L'instantané du serveur et son automatisation quotidienne n'existent désormais que tant que Se connecter à StartOS est en vigueur.
+- L'instantané du serveur et son automatisation quotidienne n'existent désormais que tant que Se connecter à StartOS est en vigueur, et l'actualisation quotidienne n'utilise plus votre modèle d'IA.
 
 [Notes de version complètes](https://github.com/openclaw/openclaw/releases)`,
   },

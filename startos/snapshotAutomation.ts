@@ -1,16 +1,16 @@
 import { T } from '@start9labs/start-sdk'
 import { access, mkdir, rm, writeFile } from 'fs/promises'
 import { dirname } from 'path'
-import { defaultAgentId } from './fileModels/authProfiles.json'
 import { openclawJson } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
-import { hasStartOsAccess, SERVER_STATE_PATH } from './serverState'
+import { hasStartOsAccess, SERVER_STATE_COMMAND } from './serverState'
 import { mainMounts, OPENCLAW_CLI_ENV } from './utils'
 
-// The daily automation in which the agent refreshes the volatile sections of
-// the server snapshot. It exists only while the owner has granted StartOS
-// access: without that it would spend an agent turn a day on commands that
-// fail. An automation the owner has edited is theirs and is left alone.
+// The daily automation that refreshes the server snapshot. Its payload is a
+// command, the same script the package runs at each start, so it spends no
+// model turn and needs no AI provider. It exists only while the owner has
+// granted StartOS access. An automation the owner has edited is theirs and is
+// left alone.
 
 // Present once the automation exists, so one the owner later removes stays
 // removed. Cleared when access goes, so granting it again adds the job back.
@@ -19,19 +19,12 @@ const MARKER = sdk.volumes.main.subpath('.startos/snapshot-automation')
 // Makes a repeated add update the one job instead of creating another.
 const DECLARATION_KEY = 'startos:server-state-snapshot'
 
-export const SNAPSHOT_PROMPT = `Refresh the 3 most dynamic sections of the server snapshot in ${SERVER_STATE_PATH}. Run these commands, then replace **only** the corresponding sections. Preserve every other section of the file.
+const COMMAND_ARGV = JSON.stringify(SERVER_STATE_COMMAND)
 
-1. \`start-cli server metrics\` — update \`## Server Metrics\`
-2. \`start-cli package list\` — update \`## Package List\`
-3. \`start-cli notification list\` — update \`## Notifications\`
-
-Add or update a second timestamp line, below the first, reading \`_Refreshed: <current timestamp>_\`.
-
-If the file does not exist, or \`start-cli\` reports that it is not logged in, change nothing. When done, reply NO_REPLY.`
-
-// What the package's automation said while the snapshot lived in MEMORY.md,
-// and, before OpenClaw 2026.11, what its heartbeat said: doctor carried that
-// prompt over byte for byte into the automation it made of the heartbeat.
+// Through 2026.12.10 the automation was an agent turn with this prompt, which
+// had the agent refresh a snapshot kept in MEMORY.md. Before OpenClaw 2026.11
+// it was the heartbeat's prompt: doctor carried it over byte for byte into the
+// automation it made of the heartbeat.
 const LEGACY_SNAPSHOT_PROMPT = `Refresh the 3 most dynamic subsections of the Server State Snapshot in MEMORY.md. Run these commands, then update **only** the corresponding subsections below \`## Server State Snapshot\`. Preserve all other subsections and content in MEMORY.md.
 
 1. \`start-cli server metrics\` — update \`### Server Metrics\`
@@ -52,12 +45,15 @@ export type CronCli = (args: string[]) => Promise<{
 type Job = {
   id: string
   declarationKey?: string | null
-  payload?: { message?: unknown }
+  payload?: { kind?: unknown; message?: unknown; argv?: unknown }
 }
 
-const message = (job: Job) => job.payload?.message
-const untouched = (job: Job) =>
-  message(job) === LEGACY_SNAPSHOT_PROMPT || message(job) === SNAPSHOT_PROMPT
+const isLegacy = (job: Job) => job.payload?.message === LEGACY_SNAPSHOT_PROMPT
+const isCommand = (job: Job) =>
+  job.payload?.kind === 'command' &&
+  JSON.stringify(job.payload.argv) === COMMAND_ARGV
+/** Still as the package wrote it: the old prompt, or the snapshot command. */
+const untouched = (job: Job) => isLegacy(job) || isCommand(job)
 
 const exists = (path: string) =>
   access(path).then(
@@ -74,7 +70,12 @@ export async function heartbeatHasPrompt(): Promise<boolean> {
   return typeof heartbeat?.prompt === 'string' && heartbeat.prompt.trim() !== ''
 }
 
-/** Retargets untouched jobs. Preserves the owner's dismissal marker. */
+/**
+ * Package-downgrade path: the older image has no snapshot script, so a job
+ * still running the package's command goes back to the old prompt, in place.
+ * Its schedule is kept, and so is the marker of a job the owner removed. The
+ * gateway is stopped, so this edits OpenClaw's automation store directly.
+ */
 export async function restoreLegacySnapshotAutomation(
   effects: T.Effects,
 ): Promise<void> {
@@ -94,14 +95,20 @@ export async function restoreLegacySnapshotAutomation(
           import {
             loadCronStore, resolveCronStorePathAsync, saveCronStore,
           } from 'openclaw/plugin-sdk/cron-store-runtime'
-          const { key, current, legacy } = JSON.parse(readFileSync(0, 'utf8'))
+          const { key, argv, legacy } = JSON.parse(readFileSync(0, 'utf8'))
           const path = await resolveCronStorePathAsync()
           const store = await loadCronStore(path)
           let changed = false
           for (const job of store.jobs) {
             if (job.declarationKey && job.declarationKey !== key) continue
-            if (job.payload?.message !== current) continue
-            job.payload.message = legacy
+            if (job.payload?.kind !== 'command') continue
+            if (JSON.stringify(job.payload.argv) !== argv) continue
+            const { toolsAllow } = job.payload
+            job.payload = {
+              kind: 'agentTurn',
+              message: legacy,
+              ...(toolsAllow ? { toolsAllow } : {}),
+            }
             changed = true
           }
           if (changed) await saveCronStore(path, store)
@@ -113,7 +120,7 @@ export async function restoreLegacySnapshotAutomation(
           user: 'node',
           input: JSON.stringify({
             key: DECLARATION_KEY,
-            current: SNAPSHOT_PROMPT,
+            argv: COMMAND_ARGV,
             legacy: LEGACY_SNAPSHOT_PROMPT,
           }),
         },
@@ -167,17 +174,12 @@ async function addSnapshotJob(cli: CronCli): Promise<boolean> {
     'Server state snapshot',
     '--declaration-key',
     DECLARATION_KEY,
-    '--agent',
-    defaultAgentId,
     '--every',
     '24h',
-    '--message',
-    SNAPSHOT_PROMPT,
-    '--no-skip-if-scratch-empty',
+    '--command-argv',
+    COMMAND_ARGV,
     '--no-deliver',
-    '--idle-only',
   ])
-  // Refused until an AI provider is configured; the next start retries.
   if (!add.ok)
     console.warn(
       `Could not add the snapshot automation: ${add.output.trim().slice(-400)}`,
@@ -191,10 +193,9 @@ async function addSnapshotJob(cli: CronCli): Promise<boolean> {
  * reconciles.
  *
  * The package's own job is one carrying its declaration key or, for the job
- * doctor made of the old heartbeat (which has no key), one whose prompt is
- * word for word the package's. Either is the package's to change only while
- * its prompt is still one the package wrote; never match a job by name, which
- * upstream chooses.
+ * doctor made of the old heartbeat (which has no key), one still exactly as
+ * the package wrote it. Either is the package's to change or remove only
+ * while it is untouched; never match a job by name, which upstream chooses.
  */
 export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
   const jobs = await listJobs(cli)
@@ -210,9 +211,17 @@ export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
   }
 
   const existing = keyed.length ? keyed : converted
+  // An agent turn from an earlier release becomes the command, in place: the
+  // schedule the owner set stays.
   for (const job of existing)
-    if (message(job) === LEGACY_SNAPSHOT_PROMPT)
-      await cron(cli, ['edit', job.id, '--message', SNAPSHOT_PROMPT])
+    if (isLegacy(job))
+      await cron(cli, [
+        'edit',
+        job.id,
+        '--command-argv',
+        COMMAND_ARGV,
+        '--no-idle-only',
+      ])
   if (keyed.length) for (const job of converted) await cron(cli, ['rm', job.id])
   if (existing.length) return markSnapshotAutomation()
   if (await exists(MARKER)) return

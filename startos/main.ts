@@ -277,8 +277,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
         subcontainer: openclawSub,
         exec: {
           fn: async (subcontainer) => {
-            if (await hasStartOsAccess()) await writeServerState(subcontainer)
-            else await removeServerState()
+            try {
+              if (await hasStartOsAccess()) await writeServerState(subcontainer)
+              else await removeServerState()
+            } catch (e) {
+              // The snapshot is a convenience; the gateway runs without it.
+              console.warn(`Could not write the server snapshot: ${String(e)}`)
+            }
             return null
           },
         },

@@ -15,7 +15,7 @@ OpenClaw runs an LLM of your choosing. On its own it's a chat agent with no acce
 - **The OpenClaw Gateway**, served over the **Web UI** interface — a browser-based control panel and WebChat where you talk to your agent.
 - **`start-cli` bundled in the container**, so once you authenticate the package (see _Login to StartOS_ below) the agent can manage your StartOS server directly: read service status, install or remove packages, send notifications, and so on.
 - **A workspace that is yours.** SOUL, IDENTITY and MEMORY live on the package's `main` volume, and the package never writes to them. Your agent is still told what it needs to know about running on StartOS (what persists, where shared folders are, how to administer the server), through OpenClaw's Agent Guidance plugin instead of through those files.
-- **A server snapshot, once you grant access.** After _Login to StartOS_, the service keeps a snapshot of the server in `/data/.startos/server-state.md`: written on each start, and refreshed daily by an automation you can edit or remove under Automations in the Web UI. Until you run that action there is no snapshot and no automation.
+- **A server snapshot, once you grant access.** After _Login to StartOS_, the service keeps a snapshot of the server in `/data/.startos/server-state.md`: written on each start, and refreshed daily by an automation you can reschedule or remove under Automations in the Web UI. The refresh runs a command, not your AI model. Until you run that action there is no snapshot and no automation.
 
 ## Getting set up
 

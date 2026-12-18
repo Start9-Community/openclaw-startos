@@ -42,6 +42,10 @@ COPY skills/start-cli/SKILL.md /opt/skills/start-cli/SKILL.md
 # reads it; see startos/guidance.ts). Root-owned, so the agent cannot edit it.
 COPY guidance/STARTOS.md /opt/startos/guidance/STARTOS.md
 
+# Writes the server snapshot (see startos/serverState.ts). The package runs it
+# at start and the daily automation runs it as a command. Root-owned too.
+COPY bin/server-state.mjs /opt/startos/bin/server-state.mjs
+
 # Set runtime environment variables
 ENV NODE_ENV=production
 ENV HOME=/data

@@ -60,9 +60,9 @@ Two oneshots run before the daemon, and four after it:
 | `check-simplex-plugin`  | After  | Brings the SimpleX plugin up to the pinned version               |
 | `check-signal-plugin`   | After  | Brings the Signal plugin up to the pinned version                |
 | `snapshot-automation`   | After  | Adds or removes the daily snapshot automation, by StartOS access |
-| `server-state-snapshot` | After  | Writes the server snapshot while StartOS access is granted       |
+| `server-state-snapshot` | After  | Runs the snapshot script while StartOS access is granted         |
 
-The disk inventory comes from `/disks` in the public StartOS database. The snapshot requests only that subtree, not the rest of the database.
+**One script in the image writes the snapshot**: `/opt/startos/bin/server-state.mjs`, run as the gateway's user. It runs eight `start-cli` commands and publishes the file by rename, and writes nothing unless `start-cli` holds a key. The disk inventory comes from `/disks` in the public StartOS database; the script requests only that subtree, not the rest of the database.
 
 Actions and migrations that run the OpenClaw CLI with the service stopped (Configure SimpleX, Configure Signal, Repair OpenClaw, the update's doctor run) do the same chown first, so they also work on a fresh install before the service has ever started.
 
@@ -98,18 +98,18 @@ One volume, holding the agent and everything it knows, plus whatever shared volu
 
 **The server snapshot is `.startos/server-state.md`, and it exists only while StartOS access is granted** (Login to StartOS). It holds the server's metrics, time, packages, notifications, gateways, disks and backup targets, so it is an inventory of your server. With access, every start rewrites it and Login to StartOS writes the first one; without access, a start removes it and runs no `start-cli` command, and so does Revoke StartOS Access.
 
-**A daily automation has the agent refresh the three most volatile sections** (metrics, packages, notifications), and it too exists only with access. The `snapshot-automation` oneshot reconciles it at every start, and the two actions do when the gateway is running:
+**A daily automation reruns that script as a command**, so the refresh spends no model turn and needs no AI provider. It too exists only with access. The `snapshot-automation` oneshot reconciles it at every start, and the two actions do when the gateway is running:
 
-| Access  | The package's automation                                | Result                                                    |
-| ------- | ------------------------------------------------------- | --------------------------------------------------------- |
-| Granted | Absent, never added (no `.startos/snapshot-automation`) | Added (`openclaw cron add`, every 24h, delivered nowhere) |
-| Granted | Absent, marker present                                  | Left absent: one you removed stays removed                |
-| Granted | Present, with the prompt an earlier release wrote       | Its prompt is pointed at the snapshot file                |
-| Granted | Present, prompt edited                                  | Left alone                                                |
-| None    | Present, with a prompt the package wrote                | Removed, and the marker with it                           |
-| None    | Present, prompt edited                                  | Left alone                                                |
+| Access  | The package's automation                                        | Result                                                                   |
+| ------- | --------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Granted | Absent, never added (no `.startos/snapshot-automation`)         | Added (`openclaw cron add --command-argv`, every 24h, delivered nowhere) |
+| Granted | Absent, marker present                                          | Left absent: one you removed stays removed                               |
+| Granted | Present, an agent turn with the prompt an earlier release wrote | Becomes the command in place; its schedule is kept                       |
+| Granted | Present, prompt or command edited                               | Left alone                                                               |
+| None    | Present, still as the package wrote it                          | Removed, and the marker with it                                          |
+| None    | Present, prompt or command edited                               | Left alone                                                               |
 
-The package recognizes its automation by the declaration key `startos:server-state-snapshot` or, for the one doctor made of the pre-2026.11 heartbeat, by a prompt that is word for word the package's; never by name. OpenClaw refuses the add until an AI provider is configured, so it happens on the first start after that.
+The package recognizes its automation by the declaration key `startos:server-state-snapshot` or, for the one doctor made of the pre-2026.11 heartbeat, by a prompt that is word for word the package's; never by name. It is untouched while its payload is the package's command or that old prompt; with anything else it is the owner's.
 
 ### Shared volumes
 
@@ -216,7 +216,7 @@ A final Doctor failure aborts the update with Doctor's output. StartOS rolls bac
 
 **Updating to 2026.12.13:0 hands the default agent's workspace back.** Earlier releases copied `SOUL.md` and `IDENTITY.md` over the owner's on every update and kept the server snapshot in `MEMORY.md`. The update removes a recognizable package snapshot from `MEMORY.md`, preserving text before and after it. A `SOUL.md` identical to one a release shipped is replaced by the same text without its `MEMORY.md` and `start-cli` instructions, which the guidance now carries; it is not deleted, because OpenClaw reports a missing `SOUL.md` to the agent instead of recreating it. An edited `SOUL.md` and any `IDENTITY.md` are left as they are.
 
-**Going back one release, to 2026.12.10, is supported; nothing older is.** 2026.12.13 leaves the state databases at the schema 2026.12.10 reads. The downgrade restores the Signal plugin and the version stamp the older OpenClaw requires. It reinstalls the Signal plugin build 2026.12.10 shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The downgrade also points unchanged snapshot automations back at `MEMORY.md`, without restoring an automation that the owner deleted or changing an edited prompt. Maple Proxy is not a managed provider in the older package. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
+**Going back one release, to 2026.12.10, is supported; nothing older is.** 2026.12.13 leaves the state databases at the schema 2026.12.10 reads. The downgrade restores the Signal plugin and the version stamp the older OpenClaw requires. It reinstalls the Signal plugin build 2026.12.10 shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The downgrade also turns an unchanged snapshot automation back into the agent turn that refreshes `MEMORY.md`, since the older image has no snapshot script. It keeps the schedule, and does not restore an automation the owner deleted or change an edited one. Maple Proxy is not a managed provider in the older package. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
 
 ## Actions
 
@@ -291,7 +291,7 @@ Authenticates the agent's `start-cli` against this server, using your StartOS ma
 
 ### Revoke StartOS Access
 
-Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal. It also removes the server snapshot and, when the gateway is running, the daily automation if its prompt is still the package's; otherwise the next start removes it.
+Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal. It also removes the server snapshot and, when the gateway is running, the daily automation if it is still as the package wrote it; otherwise the next start removes it.
 
 The agent keeps working; it just cannot administer the server until you log in again.
 
@@ -355,7 +355,7 @@ A restored instance comes back configured and remembers what it knew. The `start
 5. **With StartOS access granted, the volume holds a server inventory** (`.startos/server-state.md`), rewritten every start.
 6. **Local backends must be running and healthy**, or the gateway has no model.
 7. **A cloud provider sends your conversations to that provider.** Only a local backend keeps them on the box.
-8. **The StartOS guidance is one file in the image**, appended to every agent's system prompt; it is switched off or replaced in `openclaw.json`, not edited. The snapshot automation is yours to edit once it exists (`openclaw cron edit`, or Automations in the Web UI).
+8. **The StartOS guidance is one file in the image**, appended to every agent's system prompt; it is switched off or replaced in `openclaw.json`, not edited. The snapshot automation is yours to reschedule, edit or remove once it exists (`openclaw cron edit`, or Automations in the Web UI); change its command and the package leaves it alone.
 9. **One agent.** The package configures the default agent only.
 10. **A shared volume is the agent's to change if you grant Read/write.** Nothing asks for confirmation before the agent edits or deletes a file there, and other services see the result. Grant Read where that is all it needs.
 
