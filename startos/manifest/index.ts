@@ -12,6 +12,8 @@ export const manifest = setupManifest({
   donationUrl: null,
   description: { short, long },
   volumes: ['main'],
+  // Folders the owner grants are mounted for the agent under /mnt/volumes.
+  sharedVolumes: true,
   images: {
     openclaw: {
       source: {

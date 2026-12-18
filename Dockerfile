@@ -3,7 +3,7 @@ FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e63
 
 ARG START_CLI_VERSION
 ARG GH_VERSION=2.107.0
-ARG OPENCLAW_VERSION=2026.12.10
+ARG OPENCLAW_VERSION=2026.12.13
 
 # Install dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,10 +38,13 @@ RUN curl -fsSL "https://github.com/Start9Labs/start-technologies/releases/downlo
 # Stage skill files (loaded via extraDirs in openclaw.json)
 COPY skills/start-cli/SKILL.md /opt/skills/start-cli/SKILL.md
 
-# Stage workspace bootstrap files
-COPY workspace/SOUL.md /opt/workspace/SOUL.md
-COPY workspace/IDENTITY.md /opt/workspace/IDENTITY.md
-COPY workspace/MEMORY.md /opt/workspace/MEMORY.md
+# What the agent is told about running on StartOS (the Agent Guidance plugin
+# reads it; see startos/guidance.ts). Root-owned, so the agent cannot edit it.
+COPY guidance/STARTOS.md /opt/startos/guidance/STARTOS.md
+
+# Writes the server snapshot (see startos/serverState.ts). The package runs it
+# at start and the daily automation runs it as a command. Root-owned too.
+COPY bin/server-state.mjs /opt/startos/bin/server-state.mjs
 
 # Set runtime environment variables
 ENV NODE_ENV=production

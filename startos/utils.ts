@@ -102,15 +102,9 @@ export async function runOpenclawCliStopped(
   )
 }
 
-const credentialsSchema = z.object({ apiKey: z.string() })
+const credentialsSchema = z.object({ apiKey: z.string().min(1) })
 
-/**
- * Read the API key a dependency publishes on its `public` volume (e.g. vLLM's
- * `credentials.json`). Mounts that volume into a transient subcontainer via
- * `Mounts.mountDependency` — reading a dependency's volume needs no volume of
- * our own. Returns null if unavailable (dependency not installed/running, file
- * missing, or no key).
- */
+/** Reads the dependency's published API key. Null when unavailable. */
 export async function readDependencyApiKey(
   effects: T.Effects,
   dependencyId: string,
@@ -139,15 +133,3 @@ export async function readDependencyApiKey(
     return null
   }
 }
-
-// The daily snapshot automation's message, unchanged from the heartbeat prompt
-// it replaces.
-export const SNAPSHOT_PROMPT = `Refresh the 3 most dynamic subsections of the Server State Snapshot in MEMORY.md. Run these commands, then update **only** the corresponding subsections below \`## Server State Snapshot\`. Preserve all other subsections and content in MEMORY.md.
-
-1. \`start-cli server metrics\` — update \`### Server Metrics\`
-2. \`start-cli package list\` — update \`### Package List\`
-3. \`start-cli notification list\` — update \`### Notifications\`
-
-Update the timestamp line to \`_Captured at heartbeat: <current timestamp>_\`.
-
-Follow the heartbeat monitor scratch context when provided. When done, reply NO_REPLY.`

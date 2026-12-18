@@ -96,8 +96,9 @@ const skillsSchema = z.looseObject({
 })
 
 // Custom/local provider catalog (openclaw.json `models.providers`). Configure AI
-// Provider writes an `openai-completions` entry here for each selected local
-// backend (Ollama/vLLM/llama.cpp), pointing at its LXC-bridge endpoint.
+// Provider writes an entry here for each selected backend that another StartOS
+// package serves (Ollama/vLLM/llama.cpp/Maple Proxy), pointing at its
+// LXC-bridge endpoint.
 const modelRowShape = z.looseObject({
   id: z.string().optional().catch(undefined),
   name: z.string().optional().catch(undefined),
@@ -108,10 +109,12 @@ export type ModelRow = z.infer<typeof modelRowShape>
 const providerEntryShape = z.looseObject({
   baseUrl: z.string().optional().catch(undefined),
   apiKey: secretInputSchema.optional().catch(undefined),
+  auth: z.string().optional().catch(undefined),
   api: z.string().optional().catch(undefined),
   timeoutSeconds: z.number().optional().catch(undefined),
   models: z.array(modelRowShape).optional().catch(undefined),
 })
+export type ProviderEntry = z.infer<typeof providerEntryShape>
 
 const modelsSchema = z.looseObject({
   mode: z.string().optional().catch(undefined),

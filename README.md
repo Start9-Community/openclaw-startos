@@ -53,16 +53,16 @@ One image, built here.
 
 Two oneshots run before the daemon, and four after it:
 
-| Oneshot                 | When   | Purpose                                                      |
-| ----------------------- | ------ | ------------------------------------------------------------ |
-| `install-root-ca`       | Before | Installs StartOS's root CA so the container trusts the OS    |
-| `chown`                 | Before | Hands `/data` to the unprivileged user the gateway runs as   |
-| `check-simplex-plugin`  | After  | Brings the SimpleX plugin up to the pinned version           |
-| `check-signal-plugin`   | After  | Brings the Signal plugin up to the pinned version            |
-| `snapshot-automation`   | After  | Adds the daily snapshot automation unless the update made it |
-| `server-state-snapshot` | After  | Writes a server inventory into the agent's memory file       |
+| Oneshot                 | When   | Purpose                                                          |
+| ----------------------- | ------ | ---------------------------------------------------------------- |
+| `install-root-ca`       | Before | Installs StartOS's root CA so the container trusts the OS        |
+| `chown`                 | Before | Hands `/data` to the unprivileged user the gateway runs as       |
+| `check-simplex-plugin`  | After  | Brings the SimpleX plugin up to the pinned version               |
+| `check-signal-plugin`   | After  | Brings the Signal plugin up to the pinned version                |
+| `snapshot-automation`   | After  | Adds or removes the daily snapshot automation, by StartOS access |
+| `server-state-snapshot` | After  | Runs the snapshot script while StartOS access is granted         |
 
-The disk inventory comes from `/disks` in the public StartOS database. The snapshot requests only that subtree, not the rest of the database.
+**One script in the image writes the snapshot**: `/opt/startos/bin/server-state.mjs`, run as the gateway's user. It runs eight `start-cli` commands and publishes the file by rename, and writes nothing unless `start-cli` holds a key. The disk inventory comes from `/disks` in the public StartOS database; the script requests only that subtree, not the rest of the database.
 
 Actions and migrations that run the OpenClaw CLI with the service stopped (Configure SimpleX, Configure Signal, Repair OpenClaw, the update's doctor run) do the same chown first, so they also work on a fresh install before the service has ever started.
 
@@ -72,24 +72,66 @@ Actions and migrations that run the OpenClaw CLI with the service stopped (Confi
 
 ## Volume and Data Layout
 
-One volume, holding the agent and everything it knows.
+One volume, holding the agent and everything it knows, plus whatever shared volumes the owner grants.
 
 | Volume | Mount Point | Purpose                 |
 | ------ | ----------- | ----------------------- |
 | `main` | `/data`     | The agent's entire home |
 
-| Path                          | Written by  | Holds                                   |
-| ----------------------------- | ----------- | --------------------------------------- |
-| `.openclaw/openclaw.json`     | Actions     | The gateway and agent configuration     |
-| `.openclaw/workspace/`        | Both        | The agent's identity, memory, and files |
-| `.startos/auth-profiles.json` | An action   | Provider API keys                       |
-| `.startos/config.yaml`        | The package | Where `start-cli` points                |
-| `simplex.json`                | An action   | Whether SimpleX file exchange is on     |
-| `signal.json`                 | An action   | Whether the Signal channel is on        |
+| Path                          | Written by  | Holds                                        |
+| ----------------------------- | ----------- | -------------------------------------------- |
+| `.openclaw/openclaw.json`     | Actions     | The gateway and agent configuration          |
+| `.openclaw/workspace/`        | The agent   | The agent's identity, memory, and files      |
+| `.startos/server-state.md`    | The package | The server snapshot, while access is granted |
+| `.startos/auth-profiles.json` | An action   | Provider API keys                            |
+| `.startos/config.yaml`        | The package | Where `start-cli` points                     |
+| `simplex.json`                | An action   | Whether SimpleX file exchange is on          |
+| `signal.json`                 | An action   | Whether the Signal channel is on             |
 
-**`SOUL.md` and `IDENTITY.md` are re-copied from the image on every install and upgrade**, so an upstream revision of the agent's own instructions reaches an existing install. **`MEMORY.md` is not** — it is seeded once and then left alone, because it is what the agent has accumulated.
+**The package does not maintain workspace files.** `SOUL.md`, `IDENTITY.md`, `MEMORY.md` and everything else in a workspace belong to OpenClaw and the owner. Apart from the one-time migration of package content described below, the package leaves them alone. OpenClaw creates its own defaults for a workspace that lacks them.
 
-**Every start rewrites one section of `MEMORY.md`**: a snapshot of the server's metrics, packages, notifications, gateways, disks, and backup targets. It is how the agent knows what it is running on — and it means the memory file contains an inventory of your server. **A daily automation refreshes the three most volatile subsections** — metrics, packages, notifications. OpenClaw 2026.11 retired heartbeat configuration: on update, doctor turns the heartbeat this package used to configure into an ordinary automation, and the migration records that in `.startos/snapshot-automation`. Where that marker is absent (a fresh install, or an update from before 2026.9.4) the `snapshot-automation` oneshot adds the automation (`openclaw cron add`, every 24h, delivered nowhere) and writes the marker; OpenClaw refuses the add until an AI provider is configured, so it happens on the first start after that. The marker is why an automation you remove stays removed.
+**What the agent needs to know about StartOS reaches it through OpenClaw's Agent Guidance plugin instead.** The image holds one file, `/opt/startos/guidance/STARTOS.md`: what persists, that updates and setup go through StartOS actions, how `start-cli` and the server snapshot work, and where shared folders are. Every start writes `plugins.entries.agent-guidance` in `openclaw.json` to append that file to the system prompt of every configured agent, and adds the plugin to a restrictive `plugins.allow`. OpenClaw marks the text as plugin-injected, not as workspace content.
+
+- **To turn it off,** set `plugins.entries.agent-guidance.enabled` to `false`, or list the plugin in `plugins.deny`; the package then leaves the entry alone.
+- **To use the plugin for your own files,** point `config.directory` somewhere else. The package leaves that entry alone too, and the plugin reads one directory, so copy `STARTOS.md` into yours to keep it.
+- A new agent gets the guidance from the next start.
+
+**The server snapshot is `.startos/server-state.md`, and it exists only while StartOS access is granted** (Login to StartOS). It holds the server's metrics, time, packages, notifications, gateways, disks and backup targets, so it is an inventory of your server. With access, every start rewrites it and Login to StartOS writes the first one; without access, a start removes it and runs no `start-cli` command, and so does Revoke StartOS Access.
+
+**A daily automation reruns that script as a command**, so the refresh spends no model turn and needs no AI provider. It too exists only with access. The `snapshot-automation` oneshot reconciles it at every start, and the two actions do when the gateway is running:
+
+| Access  | The package's automation                                        | Result                                                                   |
+| ------- | --------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Granted | Absent, never added (no `.startos/snapshot-automation`)         | Added (`openclaw cron add --command-argv`, every 24h, delivered nowhere) |
+| Granted | Absent, marker present                                          | Left absent: one you removed stays removed                               |
+| Granted | Present, an agent turn with the prompt an earlier release wrote | Becomes the command in place; its schedule is kept                       |
+| Granted | Present, prompt or command edited                               | Left alone                                                               |
+| None    | Present, still as the package wrote it                          | Removed, and the marker with it                                          |
+| None    | Present, prompt or command edited                               | Left alone                                                               |
+
+The package recognizes its automation by the declaration key `startos:server-state-snapshot` or, for the one doctor made of the pre-2026.11 heartbeat, by a prompt that is word for word the package's; never by name. It is untouched while its payload is the package's command or that old prompt; with anything else it is the owner's.
+
+### Shared volumes
+
+The package declares `sharedVolumes: true`, so StartOS offers it under **System → Shared Volumes** and on the service's own **Shared Volumes** tab. It asks for nothing by itself: each volume the owner grants there is mounted into the gateway's container at `/mnt/volumes/<name>`, read-only or read/write as granted.
+
+| Grant      | Mount      | For the agent                                  |
+| ---------- | ---------- | ---------------------------------------------- |
+| Read/write | read/write | An ordinary folder                             |
+| Read       | read-only  | Readable; a write fails with a read-only error |
+| No Access  | none       | The folder is gone                             |
+
+**The agent learns of them from the StartOS guidance**, which tells every agent where granted folders are and to treat them as the owner's files. OpenClaw's file tools are not confined to the workspace by default, so the agent reads and writes there with the same tools it uses everywhere else. A granted volume that could not be mounted shows in the **Shared Volumes** health check.
+
+**`/mnt/volumes/<name>` is the path other StartOS packages mount a granted volume at**, so a path means the same thing in each of them: one the agent reads here is one it can give to another service that holds the same grant.
+
+**Shared-volume grants apply to the whole gateway.** Agents run in one process as one user. OpenClaw's `tools.fs.workspaceOnly` setting restricts its file tools, but these tool policies are not a StartOS per-agent mount boundary. Do not grant the service a volume if some of its agents must not have access.
+
+**They are mounted outside `/data` on purpose.** The `chown` oneshot hands everything under `/data` to `node` on every start; a shared volume holds the owner's files, used by other services too, and is never `chown`ed. Nothing is mounted inside the package's own volume, so nothing is left behind there when a volume goes away.
+
+Granting, revoking, renaming or changing the access of a volume restarts the service, because the mounts are made when its container is created; so does a volume becoming available or unavailable. A rename moves the folder. A granted volume that cannot be mounted — a network share that is offline, an external drive that is unplugged — does not stop the service: the gateway and the other volumes keep working, and the `shared-volumes` health check names what is missing.
+
+The mounts exist only in the gateway's container. Actions that run OpenClaw's CLI in a container of their own (Repair OpenClaw, the plugin installs) do not see them.
 
 ## File Models
 
@@ -115,21 +157,24 @@ The `start-cli` configuration is rewritten at every start with the server's curr
 
 ## Dependencies
 
-Four, all optional, and **each active only while it is selected**. All four are declared in `startos/dependencies.ts`, so their version ranges and health checks are published with the package.
+Six, all optional, and **each active only while it is selected**. All six are declared in `startos/dependencies.ts`, so their version ranges and health checks are published with the package.
 
-| Dependency               | Required             | Kind      | Version            | Health check | Why                                 |
-| ------------------------ | -------------------- | --------- | ------------------ | ------------ | ----------------------------------- |
-| Ollama                   | No — only if chosen  | `running` | `>=0.31.2:2`       | `primary`    | Local inference backend             |
-| vLLM                     | No — only if chosen  | `running` | `>=0.23.1-rc.0:13` | `primary`    | Local inference backend             |
-| llama.cpp                | No — only if chosen  | `running` | `>=11960:1`        | `primary`    | Local inference backend             |
-| SimpleX Websocket Bridge | No — only if enabled | `running` | `>=7.0.2:3`        | `websocket`  | Chat and file exchange over SimpleX |
-| Signal Messenger Bridge  | No — only if enabled | `running` | `>=0.101:2`        | `api`        | Chat over Signal                    |
+| Dependency               | Required             | Kind      | Version            | Health check  | Why                                 |
+| ------------------------ | -------------------- | --------- | ------------------ | ------------- | ----------------------------------- |
+| Ollama                   | No — only if chosen  | `running` | `>=0.31.2:2`       | `primary`     | Local inference backend             |
+| vLLM                     | No — only if chosen  | `running` | `>=0.23.1-rc.0:13` | `primary`     | Local inference backend             |
+| llama.cpp                | No — only if chosen  | `running` | `>=11960:1`        | `primary`     | Local inference backend             |
+| Maple Proxy              | No — only if chosen  | `running` | `>=0.4.2:0`        | `maple-proxy` | Maple's hosted models               |
+| SimpleX Websocket Bridge | No — only if enabled | `running` | `>=7.0.2:3`        | `websocket`   | Chat and file exchange over SimpleX |
+| Signal Messenger Bridge  | No — only if enabled | `running` | `>=0.101:2`        | `api`         | Chat over Signal                    |
 
-**The inference dependency follows the model you are actually using.** Whether each is active is derived from the primary model and its fallbacks, so selecting a local backend adds it and switching to a cloud provider drops it — including when the switch is made from inside the chat rather than through the action. Each is required to be running _and_ passing its own health check, since an unhealthy model server is the same as an absent one.
+**The inference dependency follows the model you are actually using.** Whether each is active is derived from the primary model and its fallbacks, so selecting a local backend or Maple Proxy adds it and switching to a cloud provider drops it — including when the switch is made from inside the chat rather than through the action. Each is required to be running _and_ passing its own health check, since an unhealthy model server is the same as an absent one.
 
 **A cloud provider needs no dependency at all**, only an API key and internet. That includes Ollama (cloud): OpenClaw's own `ollama-cloud` provider calls `https://ollama.com` directly, separate from the local `ollama` backend.
 
-Local backends are reached over the internal bridge, and their API key is read directly out of the backend's own published volume rather than being asked for again: the `public` volume of vLLM or llama.cpp is mounted read-only into a temporary container and its `credentials.json` read from there. llama.cpp is reached on its key-gated `api-key` host (interface `openai-api`), not on the password-protected Web UI host. Each start re-resolves every configured local backend's address and key and rewrites them in `openclaw.json` when they changed, so a moved address or rotated key heals on restart.
+Local backends are reached over the internal bridge, and their API key is read directly out of the backend's own published volume rather than being asked for again: the `public` volume of vLLM or llama.cpp is mounted read-only into a temporary container and its `credentials.json` read from there. llama.cpp is reached on its key-gated `api-key` host (interface `openai-api`), not on the password-protected Web UI host. Each start re-resolves the address and key of every configured backend of this kind and rewrites them in `openclaw.json` when they changed, so a moved address or rotated key heals on restart.
+
+**Maple Proxy is reached the same way but is not local inference**: it forwards prompts to Maple's hosted enclaves. Its provider ID in `openclaw.json` is `maple` (`maple/<model>`), on host `api-multi`, interface `api`. The default **Maple Proxy** option sets `auth: "none"`, so OpenClaw sends no Bearer header and the proxy uses its own configured key. OpenClaw does not mount the proxy's data or store that key. If the proxy has no key, it rejects the request. Choose **Custom** to send a different key; the action saves it in the `maple:default` profile.
 
 SimpleX is different in kind: enabling it mounts the bridge's file-exchange directories and its `public` volume into this container, resolves the bridge's `ws` binding (`sdk.host.getBridgeAddress`, host `main`, port 5225, plaintext leg) as a `const`, and routes it through the `bridge-proxy` daemon described under [Image and Container Runtime](#image-and-container-runtime). The channel's `wsUrl` is the fixed loopback address `ws://127.0.0.1:5225`; the update migration moves a connection an older release wrote (the bridge address, with `allowUnsafeRemoteWs`) over to it. The minimum bridge version is the first that publishes the key.
 
@@ -151,13 +196,13 @@ Outbound, the gateway talks to whichever provider is configured, to any messagin
 
 ## Installation and First-Run Flow
 
-Install creates the agent's directory structure, seeds its workspace from the image, points `start-cli` at the server, and pins the gateway settings. It then raises **two `critical` tasks**: set a gateway password, and configure an AI provider.
+Install creates the agent's directory structure, points `start-cli` at the server, and pins the gateway settings. It then raises **two `critical` tasks**: set a gateway password, and configure an AI provider.
 
 The first visit to the Web UI from any browser ends at "Approve this browser" after the password; running **Approve Browser Pairing** admits it and the page connects on its own.
 
 **Neither can be skipped** — `critical` blocks startup, and an agent with no model and no password is not a usable state.
 
-Install also raises an **`optional`** Login to StartOS task. It is raised at install only, so once dismissed or done it never comes back; the action stays available. Once running, the gateway comes up on its interface and writes the server snapshot into the agent's memory.
+Install also raises an **`optional`** Login to StartOS task. It is raised at install only, so once dismissed or done it never comes back; the action stays available. Once running, the gateway comes up on its interface; the server snapshot is written only once that task's action has run.
 
 **Granting StartOS access is opt-in and deliberately not a critical task** — see the action below before running it.
 
@@ -168,6 +213,10 @@ Once doctor finishes its state repairs, the migration checks the pins for Simple
 The migration preserves the authored enablement and deny entries for these plugins and their membership in a restrictive plugin allowlist. It installs with `--no-enable` and does not keep Doctor's auto-allowlist edits for these plugins. The gateway still applies OpenClaw's runtime auto-enable rules: it loads the plugin of a configured, enabled channel that a restrictive allowlist leaves out (logging "auto-enabled plugins for this runtime without writing config"), while a deny entry or `enabled: false` keeps it off. Submitting Configure SimpleX or Configure Signal as Enabled is what changes policy: it enables that plugin, adds it to a restrictive allowlist and removes it from the denylist, and touches no other plugin.
 
 A final Doctor failure aborts the update with Doctor's output. StartOS rolls back to the previous package and restores the pre-update volume snapshot when one exists. Repair OpenClaw runs Doctor manually; it does not run separate recovery commands Doctor recommends.
+
+**Updating to 2026.12.13:0 hands the default agent's workspace back.** Earlier releases copied `SOUL.md` and `IDENTITY.md` over the owner's on every update and kept the server snapshot in `MEMORY.md`. The update removes a recognizable package snapshot from `MEMORY.md`, preserving text before and after it. A `SOUL.md` identical to one a release shipped is replaced by the same text without its `MEMORY.md` and `start-cli` instructions, which the guidance now carries; it is not deleted, because OpenClaw reports a missing `SOUL.md` to the agent instead of recreating it. An edited `SOUL.md` and any `IDENTITY.md` are left as they are.
+
+**Going back one release, to 2026.12.10, is supported; nothing older is.** 2026.12.13 leaves the state databases at the schema 2026.12.10 reads. The downgrade restores the Signal plugin and the version stamp the older OpenClaw requires. It reinstalls the Signal plugin build 2026.12.10 shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The downgrade also turns an unchanged snapshot automation back into the agent turn that refreshes `MEMORY.md`, since the older image has no snapshot script. It keeps the schedule, and does not restore an automation the owner deleted or change an edited one. Maple Proxy is not a managed provider in the older package. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
 
 ## Actions
 
@@ -185,10 +234,12 @@ Generates the password for the web interface and shows it once.
 
 Chooses the backend — a cloud provider with an API key, or a local model server — plus the model and an optional fallback.
 
-- **What it changes:** the API key in the auth-profiles file, the model selection in the configuration, and for a local backend, a provider entry pointing at that service's endpoint on the internal bridge. An existing entry keeps its other model rows, and a keyless backend (Ollama, llama.cpp) keeps any key or SecretRef already set on it; the `startos` placeholder is written only when there is none.
+- **What it changes:** the API key in the auth-profiles file, the model selection in the configuration, and for a local backend or Maple Proxy, a provider entry pointing at that service's endpoint on the internal bridge. An existing entry keeps its other model rows.
 - **Cost:** the service restarts, and the dependency set changes to match.
 - **Repeat safety:** idempotent, pre-filled with the current selection.
-- **Choosing a local backend makes that package a required dependency**; choosing a cloud provider removes it.
+- **Choosing a local backend or Maple Proxy makes that package a required dependency**; choosing a cloud provider removes it.
+- **Each of those backends takes an API Key choice**: the service's default or **Custom**. **vLLM** and **llama.cpp** use their published keys, **Maple Proxy** uses the key configured in the proxy, and **None** on Ollama uses a placeholder. A custom key is saved as the `<provider>:default` profile and never echoed back; leaving the field blank keeps the saved key. Ollama and Maple entries carrying a manually configured key or SecretRef open on Custom too. Primary and fallback selections on the same provider share a credential; selections of the same model also share its settings.
+- **Each also takes three model fields** — context window, reasoning, and image input — because OpenClaw applies nothing it detects about a model (vision, thinking) once the model has a row of its own, and for vLLM and Maple Proxy it detects no context window either. They are pre-filled from the model's row and written back to it as `reasoning`, `image` in `input`, and a context key; every other key on the row is kept. The context key is the one that moves the budget OpenClaw works to: `contextWindow` for vLLM and Maple Proxy, and `contextTokens` for Ollama and llama.cpp, where OpenClaw probes the server and holds the budget at what it found (capped at 32,768 on Ollama) whatever `contextWindow` says. A blank field removes the key, which hands the budget back to that detection, or to OpenClaw's default where there is none.
 
 ### Connect Telegram
 
@@ -235,11 +286,12 @@ Authenticates the agent's `start-cli` against this server, using your StartOS ma
 
 - **This grants the agent root-equivalent control of the server.** It can then start and stop packages, read logs, change network settings, and run backups. The action's own warning says to do it only on a server designated for development, and that warning should be taken literally.
 - **What it changes:** a `start-cli` session stored on the volume. It can run before the first start: it hands `/data/.startos` to the gateway's user itself.
+- **It also starts the server snapshot:** the action writes `.startos/server-state.md` at once, and the daily refresh is added then if the gateway is running, otherwise at the next start.
 - Everything that reaches the chat can then reach the server, which makes the gateway password and the channel DM policies load-bearing for the whole box.
 
 ### Revoke StartOS Access
 
-Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal.
+Deletes the stored identity key after attempting to unenroll it from the server. A failed logout does not prevent local key removal. It also removes the server snapshot and, when the gateway is running, the daily automation if it is still as the package wrote it; otherwise the next start removes it.
 
 The agent keeps working; it just cannot administer the server until you log in again.
 
@@ -256,26 +308,29 @@ Runs one of OpenClaw's own maintenance commands against the stopped service and 
 
 Three, two of them blocking.
 
-| Task                  | Severity   | Raised when                        | Cleared when    |
-| --------------------- | ---------- | ---------------------------------- | --------------- |
-| Set Gateway Password  | `critical` | Any init that finds no password    | The action runs |
-| Configure AI Provider | `critical` | Install with no credentials stored | The action runs |
-| Login to StartOS      | `optional` | Install                            | The action runs |
+| Task                  | Severity   | Raised when                                                                        | Cleared when                                 |
+| --------------------- | ---------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| Set Gateway Password  | `critical` | Any init that finds no password                                                    | The action runs                              |
+| Configure AI Provider | `critical` | Any init that finds no stored key and no primary model on a package-served backend | The action runs, or an init finds a provider |
+| Login to StartOS      | `optional` | Install                                                                            | The action runs                              |
 
 `critical` blocks the service from starting, so a fresh install shows the two setup tasks first. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
 
 ## Health Checks
 
-One check on the gateway, and one on the bridge proxy while SimpleX or Signal is enabled.
+One check on the gateway, one on the bridge proxy while SimpleX or Signal is enabled, and one on shared volumes while any is granted.
 
-| Check          | Displayed as    | Method                                              | Grace |
-| -------------- | --------------- | --------------------------------------------------- | ----- |
-| `primary`      | "Web Interface" | The gateway's `/healthz` answers on its own address | 40s   |
-| `bridge-proxy` | "Bridge Proxy"  | Every loopback route is listening                   | 10s   |
+| Check            | Displayed as     | Method                                                   | Grace |
+| ---------------- | ---------------- | -------------------------------------------------------- | ----- |
+| `primary`        | "Web Interface"  | The gateway's `/healthz` answers on its own address      | 40s   |
+| `bridge-proxy`   | "Bridge Proxy"   | Every loopback route is listening                        | 10s   |
+| `shared-volumes` | "Shared Volumes" | Reports the outcome of this start's shared-volume mounts | none  |
 
 **It queries the gateway over the internal bridge** using the service's own resolved address rather than a hostname, so it survives the address changing and does not depend on name resolution between containers.
 
 `bridge-proxy` reports that the proxy is listening, not that the bridge accepts the key: a `401` from the bridge shows up in the gateway log (the channel's reconnect loop), not here.
+
+`shared-volumes` succeeds listing the volumes mounted under `/mnt/volumes`, or fails listing the granted volumes that could not be. It is decided once per start and does not poll. A failure there leaves the gateway and the other volumes working; check the volume under **System → Shared Volumes**.
 
 `primary` reports that the gateway is serving. **It says nothing about the model**: a wrong API key, a rate limit, or a local backend that is running but not loaded all show a green check and an error in the chat.
 
@@ -285,7 +340,9 @@ The `main` volume is copied wholesale — `sdk.Backups.ofVolumes('main')`. That 
 
 **The backup contains every credential the agent holds**, in recoverable form: provider keys, the Telegram bot token, and — if StartOS access was granted — the session that administers your server. Treat it accordingly.
 
-It also contains the server snapshot written into memory, which is an inventory of what is installed on this box.
+If StartOS access was granted it also contains the server snapshot, which is an inventory of what is installed on this box.
+
+**The contents of shared volumes are not in it.** They are separate backup items in StartOS; select them alongside the service to protect those files. A restored shared volume is a new volume with no grants: grant it again and it reappears under `/mnt/volumes`.
 
 A restored instance comes back configured and remembers what it knew. The `start-cli` address is rewritten to the new server on the first start, but the **session is not** — an agent restored onto a different server has to be logged in again before it can administer that one.
 
@@ -295,11 +352,12 @@ A restored instance comes back configured and remembers what it knew. The `start
 2. **The reverse proxy is trusted, and the origin check is not an exclusive allowlist.** The interface's addresses are listed, and OpenClaw also accepts any same-host origin on a private IP or `.local` name; another website's origin is refused. The gateway password and a one-time approval per browser are the gate.
 3. **The backup holds every credential**, including the server session.
 4. **The configuration is co-owned with the application**, which edits it at runtime — a change made in the chat is as real as one made through an action.
-5. **The agent's memory contains a server inventory**, rewritten every start.
+5. **With StartOS access granted, the volume holds a server inventory** (`.startos/server-state.md`), rewritten every start.
 6. **Local backends must be running and healthy**, or the gateway has no model.
 7. **A cloud provider sends your conversations to that provider.** Only a local backend keeps them on the box.
-8. **`SOUL.md` and `IDENTITY.md` are overwritten on every upgrade**; edits to them do not survive. The snapshot automation is yours to edit once it exists (`openclaw cron edit`, or Automations in the Web UI).
+8. **The StartOS guidance is one file in the image**, appended to every agent's system prompt; it is switched off or replaced in `openclaw.json`, not edited. The snapshot automation is yours to reschedule, edit or remove once it exists (`openclaw cron edit`, or Automations in the Web UI); change its command and the package leaves it alone.
 9. **One agent.** The package configures the default agent only.
+10. **A shared volume is the agent's to change if you grant Read/write.** Nothing asks for confirmation before the agent edits or deletes a file there, and other services see the result. Grant Read where that is all it needs.
 
 ---
 
@@ -315,6 +373,7 @@ subcontainers:
   - openclaw-sub # gateway runs as `node`; oneshots that chown run as root
 volumes:
   main: /data # HOME and OPENCLAW_STATE_DIR both live here
+shared_volumes: /mnt/volumes/<name> # one per volume the owner grants; never chowned, not in the backup
 file_models:
   - .openclaw/openclaw.json # gateway + agent config; OpenClaw writes it too
   - .startos/auth-profiles.json # provider API keys; package-owned, not OpenClaw's agent dir
@@ -336,6 +395,7 @@ dependencies:
   - ollama # optional, kind: running + primary health check, only while selected
   - vllm # same
   - llama-cpp # same
+  - maple-proxy # same, health check maple-proxy; provider id `maple`
   - simplex-websocket-bridge # optional, only while the channel is enabled; >=7.0.2:3 publishes the key
   - signal-messenger-bridge # optional, only while the channel is enabled; >=0.101:2 publishes the key
 interfaces:
@@ -358,4 +418,5 @@ tasks:
 health_checks:
   - primary # checkWebUrl against the service's own bridge address; says nothing about the model
   - bridge-proxy # checkPortListening on each loopback route; only while SimpleX or Signal is enabled
+  - shared-volumes # outcome of this start's shared-volume mounts; only while one is granted
 ```

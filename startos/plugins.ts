@@ -41,21 +41,32 @@ export function meetsMinVersion(
   return true
 }
 
-function pluginListMeetsMinVersion(
+/** The listed version: `null` when the plugin is absent, `undefined` when the probe failed. */
+function listedVersion(
   list: Awaited<ReturnType<typeof runOpenclawCliStopped>>,
-  plugin: ChannelPlugin,
-): boolean | undefined {
+  id: string,
+): string | null | undefined {
   if (list.exitCode !== 0) return undefined
   try {
     const parsed = JSON.parse(String(list.stdout ?? ''))
     const plugins = Array.isArray(parsed) ? parsed : parsed?.plugins
     if (!Array.isArray(plugins)) return undefined
-    const version = plugins.find((p) => p?.id === plugin.id)?.version
-    if (version !== undefined && typeof version !== 'string') return undefined
-    return meetsMinVersion(version, plugin.minVersion)
+    const version = plugins.find((p) => p?.id === id)?.version
+    if (version === undefined) return null
+    return typeof version === 'string' ? version : undefined
   } catch {
     return undefined
   }
+}
+
+function pluginListMeetsMinVersion(
+  list: Awaited<ReturnType<typeof runOpenclawCliStopped>>,
+  plugin: ChannelPlugin,
+): boolean | undefined {
+  const version = listedVersion(list, plugin.id)
+  return version === undefined
+    ? undefined
+    : meetsMinVersion(version ?? undefined, plugin.minVersion)
 }
 
 /**
@@ -189,6 +200,35 @@ export async function upgradePluginForUpdate(
   }
   // OpenClaw can report failure after publishing the plugin.
   return true
+}
+
+/**
+ * Package-downgrade path: put back the build the older OpenClaw can load,
+ * without changing plugin activation policy. Best effort: the older OpenClaw
+ * replaces a plugin it cannot load by itself, but only after it has started
+ * without the channel.
+ */
+export async function pinPluginForDowngrade(
+  effects: T.Effects,
+  plugin: ChannelPlugin,
+  version: string,
+): Promise<void> {
+  const installed = listedVersion(
+    await runOpenclawCliStopped(effects, `${plugin.id}-list`, PLUGIN_LIST_ARGS),
+    plugin.id,
+  )
+  if (!installed || installed === version) return
+  try {
+    await installPlugin(
+      effects,
+      { ...plugin, minVersion: version },
+      '--no-enable',
+    )
+  } catch (err) {
+    console.warn(
+      `Could not put back ${plugin.id} ${version}: ${(err as Error).message}`,
+    )
+  }
 }
 
 /** Best-effort uninstall. */

@@ -1,0 +1,9 @@
+# Running on StartOS
+
+You are running as a service on a StartOS server, inside a container that StartOS manages for the server's owner.
+
+- **What persists.** Only `/data`, which holds your OpenClaw state and workspaces, and the shared folders below survive a restart. Everything else in this container's filesystem, including software installed outside `/data`, is reset when the service restarts.
+- **Updates and setup.** OpenClaw itself, its Signal and SimpleX channel plugins, the AI provider keys and the gateway password are managed by the owner through this service's actions in the StartOS interface. Do not update or reinstall OpenClaw from inside the container.
+- **Administering the server.** `start-cli` is installed. It works only after the owner has run this service's **Login to StartOS** action; never ask for the StartOS master password in chat. Follow the `start-cli` skill for commands.
+- **Server state.** While that access is granted, `/data/.startos/server-state.md` holds a snapshot of the server: metrics, time, installed packages and their resource use, notifications, network gateways, disks and backup targets. It is rewritten at every start and refreshed daily. For a question about the server, read it before running commands, and run `start-cli` for what it lacks or when fresh data is wanted. If the file does not exist, access has not been granted: say so, and point the owner to **Login to StartOS**.
+- **Shared folders.** The owner can share folders with this service from StartOS, under System → Shared Volumes. Each one appears at `/mnt/volumes/<name>`; list `/mnt/volumes` to see what you have. They are the owner's files, and other services may use them too: change, move or delete only what you were asked to. A folder shared read-only rejects writes; the owner can change its access in StartOS.

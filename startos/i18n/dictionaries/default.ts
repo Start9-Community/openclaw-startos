@@ -41,7 +41,7 @@ const dict = {
   'llama.cpp (local)': 32,
   Disabled: 33,
   'Primary Provider': 34,
-  'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- OpenAI (GPT): needs an OpenAI API key\n- Google (Gemini): needs a Google Gemini API key\n- xAI (Grok): needs an xAI API key\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- vLLM (local): the vLLM service on this server, added as a dependency\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency': 35,
+  'The backend your agent uses by default.\n- Anthropic (Claude): needs an Anthropic API key\n- Google (Gemini): needs a Google Gemini API key\n- llama.cpp (local): the llama.cpp service on this server, added as a dependency\n- Maple (via Maple Proxy): the Maple Proxy service on this server, added as a dependency; uses the API key set there unless you enter another\n- Ollama (cloud): needs an Ollama API key\n- Ollama (local): the Ollama service on this server, added as a dependency\n- OpenAI (GPT): needs an OpenAI API key\n- vLLM (local): the vLLM service on this server, added as a dependency\n- xAI (Grok): needs an xAI API key': 35,
   'Fallback Provider (optional)': 36,
   'Used automatically when the primary is rate-limited or unavailable.\n- Disabled: no fallback\n- Any other choice: a backend from the same list as Primary Provider': 37,
   'Configure AI Provider': 38,
@@ -189,6 +189,44 @@ const dict = {
   'Who can message your agent directly.\n- Pairing: a new contact gets a code on first contact and can chat once you approve it\n- Allowlist: only the numbers in Allowed Phone Numbers\n- Open: anyone can message your agent': 142,
   'Comma-separated phone numbers in international format (e.g. +15551234567,+15559876543). Required with Allowlist; with Pairing, these numbers need no code.': 143,
   'Enter at least one number in Allowed Phone Numbers to use the Allowlist policy.': 144,
+
+  // actions/configureApiCredentials.ts (Maple)
+  'Maple (via Maple Proxy)': 145,
+  'The exact model id from the Maple catalog. Change it anytime from Web UI chat with the /model command.': 146,
+  'Context Window (optional)': 147,
+  "The model's context window in tokens. Maple Proxy does not report it; leave blank to use OpenClaw's default.": 148,
+  tokens: 149,
+  Reasoning: 150,
+  'Turn on if the model can think before it answers, so OpenClaw sends your thinking level to it.': 151,
+  'Image Input': 152,
+  'Turn on if the model accepts images.': 153,
+  'Primary and fallback must use the same API key when they share a provider.': 154,
+  'Which Maple API key to use.\n- Maple Proxy: let the proxy use the key configured there\n- Custom: send a key entered here': 155,
+  'Maple Proxy': 156,
+  Custom: 157,
+  'Custom API Key': 158,
+  'A Maple API key to use in place of the one set in Maple Proxy. Leave blank to keep the key already saved.': 159,
+  'Enter a Custom API Key, or choose the other API Key option.': 160,
+
+  // actions/configureApiCredentials.ts (backend key and model fields)
+  'The API key OpenClaw sends.\n- None: Ollama on this server needs no key\n- Custom: a key you enter here': 161,
+  None: 162,
+  'A key to send to Ollama. Leave blank to keep the key already saved.': 163,
+  'The API key OpenClaw sends.\n- vLLM: the key vLLM publishes on this server, followed when it changes\n- Custom: a key you enter here': 164,
+  vLLM: 165,
+  'The API key OpenClaw sends.\n- llama.cpp: the key llama.cpp publishes on this server, followed when it changes\n- Custom: a key you enter here': 166,
+  'llama.cpp': 167,
+  'A key to use in place of the one the service publishes. Leave blank to keep the key already saved.': 168,
+  'How many tokens of context OpenClaw uses with this model; Ollama allocates memory for that many. Leave blank to let OpenClaw detect it, up to 32,768.': 169,
+  'How many tokens of context OpenClaw uses with this model; no more than llama.cpp serves it with. Leave blank to let OpenClaw detect it.': 170,
+  "The context length vLLM serves this model with, in tokens. OpenClaw does not detect it; leave blank to use OpenClaw's default.": 171,
+
+  // main.ts (shared volumes)
+  'Shared Volumes': 172,
+  'Not available: ${names}': 173,
+  'Available to the agent in /mnt/volumes: ${names}': 174,
+  'Primary and fallback must use the same settings for the same model.': 175,
+  'Enter a model ID.': 176,
 } as const
 
 /**

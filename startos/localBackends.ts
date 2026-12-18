@@ -1,56 +1,97 @@
 import { T } from '@start9labs/start-sdk'
-import { openclawJson } from './fileModels/openclaw.json'
+import {
+  authProfilesJson,
+  defaultKeyProfile,
+} from './fileModels/authProfiles.json'
+import {
+  openclawJson,
+  ProviderEntry,
+  SecretInput,
+} from './fileModels/openclaw.json'
 import { sdk } from './sdk'
 import { readDependencyApiKey } from './utils'
 
-// Local inference backends route to the matching StartOS package over the LXC
-// bridge. Configure AI Provider writes a `models.providers.<id>` entry pointing
-// at the dependency's resolved bridge endpoint (`depApiBaseUrl` + `path`); the
-// union key is also the `provider/model` prefix and the dependency id
-// dependencies.ts gates on. Ollama uses its native API (`api: "ollama"`, NO
-// `/v1` — `/v1` breaks tool calling); vLLM/llama.cpp are OpenAI-compatible
-// (`/v1`). needsKey backends read a real key from the dependency's published
-// `public/credentials.json`; the rest take any value. String-literal host and
-// interface ids because these are optional runtime deps, not npm `-startos`
-// packages whose constants we could import.
-export const LOCAL_BACKENDS: Record<
-  string,
-  {
-    path: string
-    api: string
-    needsKey: boolean
-    hostId: string
-    interfaceId: string
-  }
-> = {
+type Backend = {
+  packageId: string
+  path: string
+  api: string
+  defaultKey: 'published' | 'placeholder' | 'proxy'
+  hostId: string
+  interfaceId: string
+  contextKey: 'contextWindow' | 'contextTokens'
+}
+
+/** Backends served by other StartOS packages, keyed by OpenClaw provider ID. */
+export const LOCAL_BACKENDS = {
   ollama: {
+    packageId: 'ollama',
     path: '',
     api: 'ollama',
-    needsKey: false,
+    defaultKey: 'placeholder',
     hostId: 'api-multi',
     interfaceId: 'api',
+    contextKey: 'contextTokens',
   },
   vllm: {
+    packageId: 'vllm',
     path: '/v1',
     api: 'openai-completions',
-    needsKey: true,
+    defaultKey: 'published',
     hostId: 'api-multi',
     interfaceId: 'api',
+    contextKey: 'contextWindow',
   },
   // llama.cpp's `api-multi` host is Basic-gated for browsers; its key-gated
   // `api-key` host is the one that accepts the published Bearer key.
   'llama-cpp': {
+    packageId: 'llama-cpp',
     path: '/v1',
     api: 'openai-completions',
-    needsKey: true,
+    defaultKey: 'published',
     hostId: 'api-key',
     interfaceId: 'openai-api',
+    contextKey: 'contextTokens',
   },
+  maple: {
+    packageId: 'maple-proxy',
+    path: '/v1',
+    api: 'openai-completions',
+    defaultKey: 'proxy',
+    hostId: 'api-multi',
+    interfaceId: 'api',
+    contextKey: 'contextWindow',
+  },
+} as const satisfies Record<string, Backend>
+
+export type BackendId = keyof typeof LOCAL_BACKENDS
+
+export const isLocalBackend = (id: string): id is BackendId =>
+  Object.hasOwn(LOCAL_BACKENDS, id)
+
+const PLACEHOLDER_KEY = 'startos'
+
+export type BackendAuth = {
+  auth: 'api-key' | 'none' | undefined
+  apiKey: SecretInput | undefined
+}
+
+export function manualBackendKey(
+  id: BackendId,
+  entry: ProviderEntry | undefined,
+) {
+  const key = entry?.apiKey
+  if (
+    LOCAL_BACKENDS[id].defaultKey === 'published' ||
+    entry?.auth === 'none' ||
+    key === PLACEHOLDER_KEY
+  )
+    return undefined
+  return key
 }
 
 /** The backend's OpenAI/Ollama base URL over the LXC bridge, or undefined. */
-export const depApiBaseUrl = async (effects: T.Effects, packageId: string) => {
-  const { hostId, interfaceId, path } = LOCAL_BACKENDS[packageId]
+export const depApiBaseUrl = async (effects: T.Effects, id: BackendId) => {
+  const { packageId, hostId, interfaceId, path } = LOCAL_BACKENDS[id]
   const url = await sdk.host
     .get(effects, { hostId, packageId }, (host) => {
       const iface =
@@ -68,33 +109,46 @@ export const depApiBaseUrl = async (effects: T.Effects, packageId: string) => {
   return url ? `${url}${path}` : undefined
 }
 
-/** The key to send the backend: its published key, or a placeholder. */
-export const depApiKey = async (effects: T.Effects, packageId: string) =>
-  LOCAL_BACKENDS[packageId].needsKey
-    ? readDependencyApiKey(effects, packageId)
-    : 'startos'
+export async function defaultBackendAuth(
+  effects: T.Effects,
+  id: BackendId,
+): Promise<BackendAuth | null> {
+  const backend = LOCAL_BACKENDS[id]
+  switch (backend.defaultKey) {
+    case 'proxy':
+      // Maple Proxy uses its configured key only without a Bearer header.
+      return { auth: 'none', apiKey: undefined }
+    case 'placeholder':
+      return { auth: undefined, apiKey: PLACEHOLDER_KEY }
+    case 'published': {
+      const apiKey = await readDependencyApiKey(effects, backend.packageId)
+      return apiKey ? { auth: 'api-key', apiKey } : null
+    }
+  }
+}
 
-/**
- * Repoint every configured local backend at its current address and key.
- * openclaw.json holds both as literals written by Configure AI Provider, so
- * they go stale when a backend moves its API to another host or rotates its
- * key. Unresolvable values are left as they are.
- */
+/** Re-resolves bridge addresses and published keys. Keeps unresolved values. */
 export async function refreshLocalBackends(effects: T.Effects): Promise<void> {
   const providers =
     (await openclawJson.read((c) => c.models?.providers).once()) ?? {}
-  const updates: Record<string, { baseUrl?: string; apiKey?: string }> = {}
+  const profiles = (await authProfilesJson.read((p) => p.profiles).once()) ?? {}
+  const updates: Record<string, Partial<ProviderEntry>> = {}
 
   for (const [id, entry] of Object.entries(providers)) {
-    if (!(id in LOCAL_BACKENDS) || !entry) continue
+    if (!isLocalBackend(id) || !entry) continue
     const baseUrl = await depApiBaseUrl(effects, id)
-    // A keyless backend's key is the user's to set; only a published one heals.
-    const apiKey = LOCAL_BACKENDS[id].needsKey
-      ? await depApiKey(effects, id)
-      : null
+    const custom = profiles[defaultKeyProfile(id)]
+    const auth =
+      custom?.type === 'token'
+        ? { auth: 'api-key', apiKey: custom.token }
+        : LOCAL_BACKENDS[id].defaultKey === 'published'
+          ? await defaultBackendAuth(effects, id)
+          : null
     const update = {
       ...(baseUrl && baseUrl !== entry.baseUrl ? { baseUrl } : {}),
-      ...(apiKey && apiKey !== entry.apiKey ? { apiKey } : {}),
+      ...(auth && (auth.apiKey !== entry.apiKey || auth.auth !== entry.auth)
+        ? auth
+        : {}),
     }
     if (Object.keys(update).length) updates[id] = update
   }

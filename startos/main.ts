@@ -1,18 +1,35 @@
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { mkdir } from 'fs/promises'
 import { installRootCA } from './actions/loginToOs'
-import { authProfilesJson } from './fileModels/authProfiles.json'
+import {
+  authProfilesJson,
+  CLOUD_PROVIDER_KEY_ENV,
+  defaultKeyProfile,
+} from './fileModels/authProfiles.json'
 import { openclawJson } from './fileModels/openclaw.json'
 import { startCliConfigYaml } from './fileModels/startCliConfig.yaml'
 import { i18n } from './i18n'
 import { uiHostId, uiInterfaceId } from './interfaces'
 import { sdk } from './sdk'
-import { CHOWN_DATA, mainMounts, RECOVER_GATEWAY_LOCK, uiPort } from './utils'
+import {
+  CHOWN_DATA,
+  mainMounts,
+  OPENCLAW_CLI_ENV,
+  RECOVER_GATEWAY_LOCK,
+  uiPort,
+} from './utils'
 import { simplexProxyRoute, withSimplexMounts } from './simplex'
 import { signalProxyRoute, withSignalMounts } from './signal'
 import { requestSignalPluginUpgrade } from './actions/configureSignal'
-import { ensureSnapshotAutomation } from './snapshotAutomation'
+import { reconcileSnapshotAutomation } from './snapshotAutomation'
 import { requestSimplexPluginUpgrade } from './actions/configureSimplex'
 import { refreshLocalBackends } from './localBackends'
+import { mountSharedVolumes } from './sharedVolumes'
+import { ensureAgentGuidance } from './guidance'
+import {
+  hasStartOsAccess,
+  removeServerState,
+  writeServerState,
+} from './serverState'
 import {
   BRIDGE_PROXY_ID,
   BridgeProxyRoute,
@@ -20,16 +37,6 @@ import {
   bridgeProxyReady,
   withBridgeProxyAssets,
 } from './bridgeProxy'
-
-// Maps each provider's auth-profile id to the env var OpenClaw reads its API
-// key from. Keep in sync with MANAGED_PROVIDERS in configureApiCredentials.ts.
-const providerKeyEnvVar: Record<string, string> = {
-  anthropic: 'ANTHROPIC_API_KEY',
-  openai: 'OPENAI_API_KEY',
-  google: 'GEMINI_API_KEY',
-  xai: 'XAI_API_KEY',
-  'ollama-cloud': 'OLLAMA_API_KEY',
-}
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting OpenClaw Gateway!'))
@@ -42,8 +49,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const profiles =
     (await authProfilesJson.read((p) => p.profiles).const(effects)) ?? {}
   const providerKeyEnv: Record<string, string> = {}
-  for (const [provider, varName] of Object.entries(providerKeyEnvVar)) {
-    const profile = profiles[`${provider}:default`]
+  for (const [provider, varName] of Object.entries(CLOUD_PROVIDER_KEY_ENV)) {
+    const profile = profiles[defaultKeyProfile(provider)]
     if (profile?.type === 'token' && profile.token) {
       providerKeyEnv[varName] = profile.token
     }
@@ -97,6 +104,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   })
 
   await refreshLocalBackends(effects)
+  await ensureAgentGuidance(effects)
 
   // Base volume mount, then let each optional integration append its own mounts
   // when enabled (each returns mounts unchanged when disabled).
@@ -122,6 +130,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
     mounts,
     'openclaw-sub',
   )
+
+  // Folders the owner shares with the agent, mounted before anything starts.
+  const shared = await mountSharedVolumes(effects, openclawSub)
+  const sharedNames = (volumes: { name: string }[]) =>
+    volumes.map((v) => v.name).join(', ')
 
   return (
     sdk.Daemons.of(effects)
@@ -198,6 +211,35 @@ export const main = sdk.setupMain(async ({ effects }) => {
           ...(proxyRoutes.length ? [BRIDGE_PROXY_ID] : []),
         ],
       })
+      // Present only while a volume is granted. Decided once per start: a
+      // volume coming or going re-runs main.
+      .addHealthCheck('shared-volumes', () =>
+        shared.mounted.length + shared.unavailable.length
+          ? {
+              ready: {
+                display: i18n('Shared Volumes'),
+                gracePeriod: 0,
+                trigger: sdk.trigger.onceTrigger,
+                fn: () =>
+                  shared.unavailable.length
+                    ? {
+                        result: 'failure' as const,
+                        message: i18n('Not available: ${names}', {
+                          names: sharedNames(shared.unavailable),
+                        }),
+                      }
+                    : {
+                        result: 'success' as const,
+                        message: i18n(
+                          'Available to the agent in /mnt/volumes: ${names}',
+                          { names: sharedNames(shared.mounted) },
+                        ),
+                      },
+              },
+              requires: [],
+            }
+          : null,
+      )
       .addOneshot('check-simplex-plugin', {
         subcontainer: openclawSub,
         exec: {
@@ -216,63 +258,32 @@ export const main = sdk.setupMain(async ({ effects }) => {
       })
       .addOneshot('snapshot-automation', {
         subcontainer: openclawSub,
-        exec: { fn: ensureSnapshotAutomation },
+        exec: {
+          fn: async (subcontainer) => {
+            await reconcileSnapshotAutomation((args) =>
+              subcontainer.exec(['openclaw', 'cron', ...args], {
+                user: 'node',
+                env: OPENCLAW_CLI_ENV,
+              }),
+            )
+            return null
+          },
+        },
         requires: ['primary'],
       })
+      // Only for an owner who ran Login to StartOS. Without it there is no
+      // snapshot, and one left from before access was revoked is removed.
       .addOneshot('server-state-snapshot', {
         subcontainer: openclawSub,
         exec: {
           fn: async (subcontainer) => {
-            const execOpts = { user: 'node' as const, env: { HOME: '/data' } }
-            const commands: [string, string[]][] = [
-              ['Server Metrics', ['start-cli', 'server', 'metrics']],
-              ['Server Time', ['start-cli', 'server', 'time']],
-              ['Package List', ['start-cli', 'package', 'list']],
-              ['Package Stats', ['start-cli', 'package', 'stats']],
-              ['Notifications', ['start-cli', 'notification', 'list']],
-              ['Network Gateways', ['start-cli', 'net', 'gateway', 'list']],
-              [
-                'Disk List',
-                [
-                  'start-cli',
-                  'db',
-                  'dump',
-                  '--format',
-                  'json',
-                  '--include',
-                  '/disks',
-                ],
-              ],
-              ['Backup Targets', ['start-cli', 'backup', 'target', 'list']],
-            ]
-
-            const sections: string[] = []
-            for (const [label, cmd] of commands) {
-              const result = await subcontainer.exec(cmd, execOpts)
-              const output =
-                result.exitCode === 0
-                  ? String(result.stdout).trim() || '_No output_'
-                  : `_Command failed (exit ${result.exitCode}): ${String(result.stderr).trim()}_`
-              sections.push(`### ${label}\n\n\`\`\`\n${output}\n\`\`\``)
+            try {
+              if (await hasStartOsAccess()) await writeServerState(subcontainer)
+              else await removeServerState()
+            } catch (e) {
+              // The snapshot is a convenience; the gateway runs without it.
+              console.warn(`Could not write the server snapshot: ${String(e)}`)
             }
-
-            const stateBlock =
-              '## Server State Snapshot\n\n' +
-              `_Captured at startup: ${new Date().toISOString()}_\n\n` +
-              sections.join('\n\n') +
-              '\n'
-
-            const memoryPath = sdk.volumes.main.subpath(
-              '.openclaw/workspace/MEMORY.md',
-            )
-            const existing = await readFile(memoryPath, 'utf-8').catch(() => '')
-            const marker = '## Server State Snapshot'
-            const idx = existing.indexOf(marker)
-            const before =
-              idx >= 0 ? existing.slice(0, idx).trimEnd() : existing.trimEnd()
-            const updated = before ? before + '\n\n' + stateBlock : stateBlock
-            await writeFile(memoryPath, updated)
-
             return null
           },
         },

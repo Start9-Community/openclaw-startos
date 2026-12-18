@@ -1,18 +1,12 @@
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
+import { removeServerState, START_CLI_AUTH_FILES } from '../serverState'
 import { mainMounts } from '../utils'
-import { installRootCA } from './loginToOs'
+import { installRootCA, reconcileStartOsAccess } from './loginToOs'
 
-// start-cli stores its identity key next to its config (<HOME>/.startos/config.yaml);
-// loginToOs runs `start-cli auth login` with HOME=/data, so the key lands here.
-// `developer.key.pem` and the `.cookies.json` pair are the pre-1.1.0 names, kept
-// so an upgraded install has nothing left behind.
-const startCliAuthPaths = [
-  '/data/.startos/id.key.pem',
-  '/data/.startos/developer.key.pem',
-  '/data/.startos/.cookies.json',
-  '/data/.startos/.cookies.json.tmp',
-]
+const startCliAuthPaths = START_CLI_AUTH_FILES.map(
+  (file) => `/data/.startos/${file}`,
+)
 
 export const revokeStartOsAccess = sdk.Action.withoutInput(
   'revoke-startos-access',
@@ -55,8 +49,13 @@ export const revokeStartOsAccess = sdk.Action.withoutInput(
         await subc.execFail(['rm', '-f', ...startCliAuthPaths], {
           user: 'root',
         })
+        // The snapshot exists only while access does.
+        await removeServerState()
       },
     )
+
+    // Without access the daily refresh has nothing to do.
+    await reconcileStartOsAccess(effects)
 
     return {
       version: '1' as const,

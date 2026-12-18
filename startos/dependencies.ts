@@ -3,15 +3,16 @@ import { sdk } from './sdk'
 import { modelRefs, openclawJson } from './fileModels/openclaw.json'
 import { simplexJson } from './fileModels/simplex.json'
 import { signalJson } from './fileModels/signal.json'
+import { BackendId, LOCAL_BACKENDS } from './localBackends'
 import { SIGNAL_BRIDGE_ID } from './signal'
 import { SIMPLEX_BRIDGE_ID } from './simplex'
 
 // Reactive read: OpenClaw rewrites the model selection itself (e.g. /model in
 // chat), so the local-backend dependency tracks the active provider with no
-// explicit re-trigger needed. Keyed by the `provider/...` prefix, which is also
-// the dependency id.
+// explicit re-trigger needed. Keyed by the `provider/...` prefix, the key of
+// the backend in LOCAL_BACKENDS.
 const providerInUse =
-  (id: string) =>
+  (id: BackendId) =>
   async ({ effects }: { effects: T.Effects }) => {
     const model = modelRefs(
       await openclawJson.read((c) => c.agents?.defaults?.model).const(effects),
@@ -21,7 +22,7 @@ const providerInUse =
     )
   }
 
-const ollama = sdk.Dependency.optional('ollama', {
+const ollama = sdk.Dependency.optional(LOCAL_BACKENDS.ollama.packageId, {
   description: {
     en_US:
       'Optional: run local LLMs with Ollama. Select it as your backend in the Configure AI Provider action.',
@@ -36,7 +37,7 @@ const ollama = sdk.Dependency.optional('ollama', {
   enabled: providerInUse('ollama'),
 })
 
-const vllm = sdk.Dependency.optional('vllm', {
+const vllm = sdk.Dependency.optional(LOCAL_BACKENDS.vllm.packageId, {
   description: {
     en_US:
       "Optional: serve local LLMs through vLLM's OpenAI-compatible API. Select it as your backend in the Configure AI Provider action.",
@@ -51,19 +52,37 @@ const vllm = sdk.Dependency.optional('vllm', {
   enabled: providerInUse('vllm'),
 })
 
-const llamaCpp = sdk.Dependency.optional('llama-cpp', {
+const llamaCpp = sdk.Dependency.optional(
+  LOCAL_BACKENDS['llama-cpp'].packageId,
+  {
+    description: {
+      en_US:
+        'Optional: run local GGUF models with llama.cpp. Select it as your backend in the Configure AI Provider action.',
+    },
+    metadata: {
+      icon: 'https://raw.githubusercontent.com/Start9Labs/llama-cpp-startos/master/icon.png',
+      title: 'llama.cpp',
+    },
+    versionRange: '>=11960:1',
+    kind: 'running',
+    healthChecks: ['primary'],
+    enabled: providerInUse('llama-cpp'),
+  },
+)
+
+const mapleProxy = sdk.Dependency.optional(LOCAL_BACKENDS.maple.packageId, {
   description: {
     en_US:
-      'Optional: run local GGUF models with llama.cpp. Select it as your backend in the Configure AI Provider action.',
+      "Optional: use Maple's hosted models through Maple Proxy. Select it as your backend in the Configure AI Provider action; OpenClaw uses the API key set in Maple Proxy unless you enter another.",
   },
   metadata: {
-    icon: 'https://raw.githubusercontent.com/Start9Labs/llama-cpp-startos/master/icon.png',
-    title: 'llama.cpp',
+    icon: 'https://raw.githubusercontent.com/Start9-Community/maple-proxy-startos/master/icon.png',
+    title: 'Maple Proxy',
   },
-  versionRange: '>=11960:1',
+  versionRange: '>=0.4.2:0',
   kind: 'running',
-  healthChecks: ['primary'],
-  enabled: providerInUse('llama-cpp'),
+  healthChecks: ['maple-proxy'],
+  enabled: providerInUse('maple'),
 })
 
 const simplexBridge = sdk.Dependency.optional(SIMPLEX_BRIDGE_ID, {
@@ -102,5 +121,6 @@ export const dependencies = sdk.Dependencies.of()
   .addDependency(ollama)
   .addDependency(vllm)
   .addDependency(llamaCpp)
+  .addDependency(mapleProxy)
   .addDependency(simplexBridge)
   .addDependency(signalBridge)
