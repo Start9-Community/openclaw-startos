@@ -4,6 +4,7 @@ import { modelRefs, openclawJson } from '../fileModels/openclaw.json'
 import { configureApiCredentials } from '../actions/configureApiCredentials'
 import { isLocalBackend } from '../localBackends'
 import { i18n } from '../i18n'
+import { manifest } from '../manifest'
 
 // The task is for a service with no usable AI provider. A stored key is one
 // sign of a provider. The other is a primary model served by another StartOS
@@ -32,14 +33,16 @@ async function hasProvider(): Promise<boolean> {
 }
 
 export const taskConfigureApi = sdk.setupOnInit(async (effects, kind) => {
-  if (!(await hasProvider())) {
-    await sdk.action.createOwnTask(
+  if (await hasProvider()) {
+    // StartOS keeps a task until its action runs. Clear one an earlier init
+    // raised for a service that has a provider after all.
+    await sdk.action.clearTask(
       effects,
-      configureApiCredentials,
-      'critical',
-      {
-        reason: i18n('Configure your AI provider credentials to use OpenClaw'),
-      },
+      `${manifest.id}:${configureApiCredentials.id}`,
     )
+    return
   }
+  await sdk.action.createOwnTask(effects, configureApiCredentials, 'critical', {
+    reason: i18n('Configure your AI provider credentials to use OpenClaw'),
+  })
 })

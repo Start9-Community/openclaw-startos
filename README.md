@@ -308,11 +308,11 @@ Runs one of OpenClaw's own maintenance commands against the stopped service and 
 
 Three, two of them blocking.
 
-| Task                  | Severity   | Raised when                                                                        | Cleared when    |
-| --------------------- | ---------- | ---------------------------------------------------------------------------------- | --------------- |
-| Set Gateway Password  | `critical` | Any init that finds no password                                                    | The action runs |
-| Configure AI Provider | `critical` | Any init that finds no stored key and no primary model on a package-served backend | The action runs |
-| Login to StartOS      | `optional` | Install                                                                            | The action runs |
+| Task                  | Severity   | Raised when                                                                        | Cleared when                                 |
+| --------------------- | ---------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| Set Gateway Password  | `critical` | Any init that finds no password                                                    | The action runs                              |
+| Configure AI Provider | `critical` | Any init that finds no stored key and no primary model on a package-served backend | The action runs, or an init finds a provider |
+| Login to StartOS      | `optional` | Install                                                                            | The action runs                              |
 
 `critical` blocks the service from starting, so a fresh install shows the two setup tasks first. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
 
