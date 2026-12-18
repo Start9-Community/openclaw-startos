@@ -5,10 +5,12 @@ import { v_2026_11_10_0 } from './v2026.11.10_0'
 import { v_2026_12_2_0 } from './v2026.12.2_0'
 import { v_2026_12_4_0 } from './v2026.12.4_0'
 import { v_2026_12_10_0 } from './v2026.12.10_0'
+import { v_2026_12_13_0 } from './v2026.12.13_0'
 
 export const versionGraph = VersionGraph.of({
   current,
   other: [
+    v_2026_12_13_0,
     v_2026_12_10_0,
     v_2026_12_4_0,
     v_2026_12_2_0,
