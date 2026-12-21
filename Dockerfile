@@ -1,11 +1,11 @@
 # Pinned to a patched Node.js release by tag and digest; move both together.
-FROM node:26.15.1-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 RUN [ "$(node --version)" = "v26.15.1" ]
 
 ARG START_CLI_VERSION
-ARG GH_VERSION=2.107.0
-ARG OPENCLAW_VERSION=2026.12.13
+ARG GH_VERSION=2.108.0
+ARG OPENCLAW_VERSION=2026.12.17
 
 # Install dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
