@@ -1,4 +1,4 @@
-import { T } from '@start9labs/start-sdk'
+import { T, z } from '@start9labs/start-sdk'
 import {
   AuthProfile,
   authProfilesJson,
@@ -13,7 +13,7 @@ import {
   splitModelId,
 } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
-import { readDependencyApiKey } from './utils'
+import { readDependencyApiKey, runOpenclawCli } from './utils'
 
 type Backend = {
   packageId: string
@@ -74,25 +74,88 @@ export const isLocalBackend = (id: string): id is BackendId =>
 
 export type Providers = Record<string, ProviderEntry | undefined>
 
-/** Checks package-managed selections. OpenClaw owns unmanaged provider setup. */
-export function hasConfiguredModel(
+const openClawAuthStatus = z.object({
+  auth: z.object({
+    providers: z.array(
+      z.object({
+        provider: z.string(),
+        effective: z.object({
+          kind: z.enum([
+            'env',
+            'models.json',
+            'profiles',
+            'synthetic',
+            'missing',
+          ]),
+        }),
+      }),
+    ),
+    runtimeAuthRoutes: z.array(
+      z.object({
+        provider: z.string(),
+        status: z.string(),
+        authStatus: z.string().optional(),
+      }),
+    ),
+  }),
+})
+
+async function openClawConfiguredProviders(effects: T.Effects) {
+  try {
+    const result = await runOpenclawCli(
+      effects,
+      'model-auth-status',
+      ['models', 'status', '--json'],
+      60_000,
+    )
+    if (result.exitCode !== 0) return null
+    const { auth } = openClawAuthStatus.parse(JSON.parse(String(result.stdout)))
+    return new Set([
+      ...auth.providers
+        .filter(({ effective }) => effective.kind !== 'missing')
+        .map(({ provider }) => provider),
+      ...auth.runtimeAuthRoutes
+        .filter(
+          ({ status, authStatus }) =>
+            status === 'usable' || authStatus === 'usable',
+        )
+        .map(({ provider }) => provider),
+    ])
+  } catch {
+    return null
+  }
+}
+
+/** Checks configuration, not reachability. Null if auth status is unavailable. */
+export async function hasConfiguredModel(
+  effects: T.Effects,
   selected: ReturnType<typeof modelRefs>,
   providers: Providers,
   profiles: Record<string, AuthProfile>,
-): boolean {
-  return [selected.primary, ...(selected.fallbacks ?? [])].some((ref) => {
+): Promise<boolean | null> {
+  const cloudProviders = new Set<string>()
+  for (const ref of [selected.primary, ...(selected.fallbacks ?? [])]) {
     const model = splitModelId(ref)
-    if (!model?.provider || !model.model) return false
+    if (!model?.provider || !model.model) continue
     const { provider } = model
     const entry = providers[provider]
-    if (isLocalBackend(provider)) return !!entry?.baseUrl
-    if (!Object.hasOwn(CLOUD_PROVIDER_KEY_ENV, provider)) return true
-    return !!(
+    if (isLocalBackend(provider)) {
+      if (entry?.baseUrl) return true
+      continue
+    }
+    if (
+      !Object.hasOwn(CLOUD_PROVIDER_KEY_ENV, provider) ||
       providerToken(profiles, provider) ||
       entry?.apiKey ||
-      entry?.baseUrl
+      (entry?.auth === 'none' && entry.baseUrl)
     )
-  })
+      return true
+    cloudProviders.add(provider)
+  }
+  if (!cloudProviders.size) return false
+  const configured = await openClawConfiguredProviders(effects)
+  if (configured === null) return null
+  return [...cloudProviders].some((provider) => configured.has(provider))
 }
 
 const PLACEHOLDER_KEY = 'startos'

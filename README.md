@@ -109,7 +109,9 @@ One volume, holding the agent and everything it knows, plus whatever shared volu
 | None    | Present, still as the package wrote it                          | Removed, and the marker with it                                          |
 | None    | Present, prompt or command edited                               | Left alone                                                               |
 
-The package recognizes its automation by the declaration key `startos:server-state-snapshot`. For the unkeyed job converted from the old prompt, it records the job ID before conversion. A separate job that runs the same command is not package-owned. Changing the payload leaves the job under the owner's control; changing only its schedule keeps it eligible for conversion.
+The package recognizes its automation by the declaration key `startos:server-state-snapshot`. For an unkeyed job still carrying the old prompt, it records an unambiguous job ID before conversion, separately from the marker that preserves dismissal. Changing the command leaves the job under the owner's control; changing only its schedule keeps it eligible for conversion.
+
+An older release could convert an unkeyed job without recording its ID. The package leaves those jobs alone: their command is indistinguishable from an owner-created job's. The script does nothing after revocation. Before downgrading to an image without the script, disable that job in Automations.
 
 ### Shared volumes
 
@@ -314,7 +316,7 @@ Three, two of them blocking.
 | Configure AI Provider | `critical` | An init finds no configured model | The action saves, or an init finds a configured model |
 | Login to StartOS      | `optional` | Install                           | The action runs                                       |
 
-`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. Provider setup requires at least one configured model among the primary and fallback choices; credentials kept for an unselected provider do not count. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
+`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. Provider setup requires at least one configured model among the primary and fallback choices; credentials kept for an unselected provider do not count. For cloud providers, the package accepts credentials configured in OpenClaw itself as well as a key saved by the StartOS action. An unreadable OpenClaw auth status does not create a new blocking task. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
 
 ## Health Checks
 

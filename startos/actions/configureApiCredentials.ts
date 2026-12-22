@@ -348,9 +348,9 @@ function prefillBackend(
   const entry = providers[id]
   const row = entry?.models?.find((m) => m.id === model)
   const context = row?.[backend.contextKey]
-  const custom =
-    profiles[defaultKeyProfile(id)]?.type === 'token' ||
-    !!manualBackendKey(id, entry)
+  const custom = !!(
+    providerToken(profiles, id) || manualBackendKey(id, entry)
+  )
   return {
     model,
     keySource: {
@@ -648,13 +648,13 @@ export const configureApiCredentials = sdk.Action.withInput(
     }
 
     const model = { primary, fallbacks: fallbackId ? [fallbackId] : [] }
-    if (
-      !hasConfiguredModel(
-        model,
-        { ...existingProviders, ...providers },
-        profiles,
-      )
+    const configured = await hasConfiguredModel(
+      effects,
+      model,
+      { ...existingProviders, ...providers },
+      profiles,
     )
+    if (configured !== true)
       throw new Error(
         i18n('Configure your AI provider credentials to use OpenClaw'),
       )

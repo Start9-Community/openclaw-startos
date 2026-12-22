@@ -10,6 +10,15 @@ export const SERVER_STATE_COMMAND = [
 export const COMMAND_ARGV = JSON.stringify(SERVER_STATE_COMMAND)
 export const DECLARATION_KEY = 'startos:server-state-snapshot'
 
+export function isOwnedSnapshotJob(
+  job: { id: string; declarationKey?: string | null },
+  legacyJobId: string | null,
+): boolean {
+  return job.declarationKey
+    ? job.declarationKey === DECLARATION_KEY
+    : !!legacyJobId && job.id === legacyJobId
+}
+
 export function isSnapshotCommand(
   payload: Record<string, unknown> | undefined,
 ): boolean {

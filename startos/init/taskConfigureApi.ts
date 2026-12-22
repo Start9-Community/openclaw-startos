@@ -12,13 +12,17 @@ export const taskConfigureApi = sdk.setupOnInit(async (effects, kind) => {
     .once()
     .catch(() => null)
   const profiles = (await authProfilesJson.read((p) => p.profiles).once()) ?? {}
-  if (
-    hasConfiguredModel(
-      modelRefs(cfg?.agents?.defaults?.model),
-      cfg?.models?.providers ?? {},
-      profiles,
-    )
-  ) {
+  const configured = await hasConfiguredModel(
+    effects,
+    modelRefs(cfg?.agents?.defaults?.model),
+    cfg?.models?.providers ?? {},
+    profiles,
+  )
+  if (configured === null) {
+    console.warn('Could not read OpenClaw provider authentication status')
+    return
+  }
+  if (configured) {
     // StartOS keeps a task until its action runs. Clear one an earlier init
     // raised for a service that has a provider after all.
     await sdk.action.clearTask(

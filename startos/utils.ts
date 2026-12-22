@@ -67,11 +67,7 @@ function execInTemp(
   )
 }
 
-/**
- * Run the CLI beside a running gateway. Only for commands the gateway answers
- * (`devices`, `cron`): from this PID namespace, any that reads or writes state
- * itself (`plugins`, `doctor`) fails while the gateway holds its lock.
- */
+/** Runs commands that do not acquire the gateway's state lock. */
 export async function runOpenclawCli(
   effects: T.Effects,
   name: string,
