@@ -100,27 +100,53 @@ const openClawAuthStatus = z.object({
   }),
 })
 
+const gatewayAuthStatus = z.object({
+  providers: z.array(
+    z.object({ provider: z.string(), profiles: z.array(z.unknown()) }),
+  ),
+})
+
+async function cliJson(effects: T.Effects, name: string, args: string[]) {
+  const result = await runOpenclawCli(effects, name, args, 60_000)
+  return result.exitCode === 0 ? JSON.parse(String(result.stdout)) : null
+}
+
 async function openClawConfiguredProviders(effects: T.Effects) {
   try {
-    const result = await runOpenclawCli(
-      effects,
-      'model-auth-status',
-      ['models', 'status', '--json'],
-      60_000,
-    )
-    if (result.exitCode !== 0) return null
-    const { auth } = openClawAuthStatus.parse(JSON.parse(String(result.stdout)))
-    return new Set([
-      ...auth.providers
-        .filter(({ effective }) => effective.kind !== 'missing')
-        .map(({ provider }) => provider),
-      ...auth.runtimeAuthRoutes
-        .filter(
-          ({ status, authStatus }) =>
-            status === 'usable' || authStatus === 'usable',
-        )
-        .map(({ provider }) => provider),
+    const stored = await cliJson(effects, 'model-auth-status', [
+      'models',
+      'status',
+      '--json',
     ])
+    if (stored) {
+      const { auth } = openClawAuthStatus.parse(stored)
+      return new Set([
+        ...auth.providers
+          .filter(({ effective }) => effective.kind !== 'missing')
+          .map(({ provider }) => provider),
+        ...auth.runtimeAuthRoutes
+          .filter(
+            ({ status, authStatus }) =>
+              status === 'usable' || authStatus === 'usable',
+          )
+          .map(({ provider }) => provider),
+      ])
+    }
+    // A running gateway holds the state lock and the CLI is refused the read
+    // from this PID namespace, so ask the gateway for its saved sign-ins.
+    const live = await cliJson(effects, 'gateway-auth-status', [
+      'gateway',
+      'call',
+      'models.authStatus',
+      '--json',
+    ])
+    if (!live) return null
+    return new Set(
+      gatewayAuthStatus
+        .parse(live)
+        .providers.filter(({ profiles }) => profiles.length)
+        .map(({ provider }) => provider),
+    )
   } catch {
     return null
   }

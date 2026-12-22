@@ -67,7 +67,12 @@ function execInTemp(
   )
 }
 
-/** Runs commands that do not acquire the gateway's state lock. */
+/**
+ * Run the CLI in a temporary subcontainer. Beside a running gateway only what
+ * the gateway answers works (`devices`, `cron`, `gateway call`): from this PID
+ * namespace, any command that reads or writes state itself (`plugins`,
+ * `doctor`, `models status`) is refused while the gateway holds its lock.
+ */
 export async function runOpenclawCli(
   effects: T.Effects,
   name: string,

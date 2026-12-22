@@ -348,9 +348,7 @@ function prefillBackend(
   const entry = providers[id]
   const row = entry?.models?.find((m) => m.id === model)
   const context = row?.[backend.contextKey]
-  const custom = !!(
-    providerToken(profiles, id) || manualBackendKey(id, entry)
-  )
+  const custom = !!(providerToken(profiles, id) || manualBackendKey(id, entry))
   return {
     model,
     keySource: {

@@ -68,7 +68,9 @@ async function readSnapshotRecord(path: string): Promise<string | null> {
   }
 }
 
-async function recordLegacyOwnership(candidates: Job[]): Promise<string | null> {
+async function recordLegacyOwnership(
+  candidates: Job[],
+): Promise<string | null> {
   const recorded = await readSnapshotRecord(LEGACY_JOB_ID_FILE)
   if (recorded !== null || !candidates.length) return recorded
   // An ambiguous match stays unclaimed if one candidate disappears.
@@ -235,7 +237,10 @@ export async function reconcileSnapshotAutomation(cli: CronCli): Promise<void> {
   }
 
   if (!owned.length) {
-    if (candidates.length || (await readSnapshotRecord(DISMISSAL_MARKER)) !== null)
+    if (
+      candidates.length ||
+      (await readSnapshotRecord(DISMISSAL_MARKER)) !== null
+    )
       return
     if (await addSnapshotJob(cli)) await markSnapshotAutomation()
     return
