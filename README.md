@@ -310,13 +310,13 @@ Runs one of OpenClaw's own maintenance commands against the stopped service and 
 
 Three, two of them blocking.
 
-| Task                  | Severity   | Raised when                       | Cleared when                                          |
-| --------------------- | ---------- | --------------------------------- | ----------------------------------------------------- |
-| Set Gateway Password  | `critical` | An init finds no password         | The action runs                                       |
-| Configure AI Provider | `critical` | An init finds no configured model | The action saves, or an init finds a configured model |
-| Login to StartOS      | `optional` | Install                           | The action runs                                       |
+| Task                  | Severity   | Raised when                                                         | Cleared when                                          |
+| --------------------- | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------- |
+| Set Gateway Password  | `critical` | An init finds no password                                           | The action runs                                       |
+| Configure AI Provider | `critical` | An init finds no selected model, or a local backend without its URL | The action saves, or an init finds a usable selection |
+| Login to StartOS      | `optional` | Install                                                             | The action runs                                       |
 
-`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. Provider setup requires at least one configured model among the primary and fallback choices; credentials kept for an unselected provider do not count. For cloud providers, the package accepts credentials configured in OpenClaw itself as well as a key saved by the StartOS action. An unreadable OpenClaw auth status does not create a new blocking task. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
+`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. Provider setup requires a selected model: a primary or a fallback, and for a package-served backend its URL in the provider entry. The package does not judge a cloud provider's credentials, which may live in OpenClaw itself; with none, the selection saves and OpenClaw reports the missing key when the model is first used. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
 
 ## Health Checks
 

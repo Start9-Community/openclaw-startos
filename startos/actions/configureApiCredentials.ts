@@ -19,7 +19,6 @@ import {
   BackendId,
   defaultBackendAuth,
   depApiBaseUrl,
-  hasConfiguredModel,
   isLocalBackend,
   LOCAL_BACKENDS,
   manualBackendKey,
@@ -645,22 +644,14 @@ export const configureApiCredentials = sdk.Action.withInput(
       }
     }
 
-    const model = { primary, fallbacks: fallbackId ? [fallbackId] : [] }
-    const configured = await hasConfiguredModel(
-      effects,
-      model,
-      { ...existingProviders, ...providers },
-      profiles,
-    )
-    if (configured !== true)
-      throw new Error(
-        i18n('Configure your AI provider credentials to use OpenClaw'),
-      )
-
     await authProfilesJson.write(effects, { profiles })
     await openclawJson.merge(effects, {
       models: { mode: 'merge', providers },
-      agents: { defaults: { model } },
+      agents: {
+        defaults: {
+          model: { primary, fallbacks: fallbackId ? [fallbackId] : [] },
+        },
+      },
     })
 
     // dependencies.ts reads the model selection reactively, so writing the

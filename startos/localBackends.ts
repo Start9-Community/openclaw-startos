@@ -1,10 +1,5 @@
-import { T, z } from '@start9labs/start-sdk'
-import {
-  AuthProfile,
-  authProfilesJson,
-  CLOUD_PROVIDER_KEY_ENV,
-  providerToken,
-} from './fileModels/authProfiles.json'
+import { T } from '@start9labs/start-sdk'
+import { authProfilesJson, providerToken } from './fileModels/authProfiles.json'
 import {
   modelRefs,
   openclawJson,
@@ -13,7 +8,7 @@ import {
   splitModelId,
 } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
-import { readDependencyApiKey, runOpenclawCli } from './utils'
+import { readDependencyApiKey } from './utils'
 
 type Backend = {
   packageId: string
@@ -74,115 +69,18 @@ export const isLocalBackend = (id: string): id is BackendId =>
 
 export type Providers = Record<string, ProviderEntry | undefined>
 
-const openClawAuthStatus = z.object({
-  auth: z.object({
-    providers: z.array(
-      z.object({
-        provider: z.string(),
-        effective: z.object({
-          kind: z.enum([
-            'env',
-            'models.json',
-            'profiles',
-            'synthetic',
-            'missing',
-          ]),
-        }),
-      }),
-    ),
-    runtimeAuthRoutes: z.array(
-      z.object({
-        provider: z.string(),
-        status: z.string(),
-        authStatus: z.string().optional(),
-      }),
-    ),
-  }),
-})
-
-const gatewayAuthStatus = z.object({
-  providers: z.array(
-    z.object({ provider: z.string(), profiles: z.array(z.unknown()) }),
-  ),
-})
-
-async function cliJson(effects: T.Effects, name: string, args: string[]) {
-  const result = await runOpenclawCli(effects, name, args, 60_000)
-  return result.exitCode === 0 ? JSON.parse(String(result.stdout)) : null
-}
-
-async function openClawConfiguredProviders(effects: T.Effects) {
-  try {
-    const stored = await cliJson(effects, 'model-auth-status', [
-      'models',
-      'status',
-      '--json',
-    ])
-    if (stored) {
-      const { auth } = openClawAuthStatus.parse(stored)
-      return new Set([
-        ...auth.providers
-          .filter(({ effective }) => effective.kind !== 'missing')
-          .map(({ provider }) => provider),
-        ...auth.runtimeAuthRoutes
-          .filter(
-            ({ status, authStatus }) =>
-              status === 'usable' || authStatus === 'usable',
-          )
-          .map(({ provider }) => provider),
-      ])
-    }
-    // A running gateway holds the state lock and the CLI is refused the read
-    // from this PID namespace, so ask the gateway for its saved sign-ins.
-    const live = await cliJson(effects, 'gateway-auth-status', [
-      'gateway',
-      'call',
-      'models.authStatus',
-      '--json',
-    ])
-    if (!live) return null
-    return new Set(
-      gatewayAuthStatus
-        .parse(live)
-        .providers.filter(({ profiles }) => profiles.length)
-        .map(({ provider }) => provider),
-    )
-  } catch {
-    return null
-  }
-}
-
-/** Checks configuration, not reachability. Null if auth status is unavailable. */
-export async function hasConfiguredModel(
-  effects: T.Effects,
-  selected: ReturnType<typeof modelRefs>,
+/** Whether a model is selected. OpenClaw reports a cloud provider's missing key. */
+export const hasSelectedModel = (
+  { primary, fallbacks = [] }: ReturnType<typeof modelRefs>,
   providers: Providers,
-  profiles: Record<string, AuthProfile>,
-): Promise<boolean | null> {
-  const cloudProviders = new Set<string>()
-  for (const ref of [selected.primary, ...(selected.fallbacks ?? [])]) {
+) =>
+  [primary, ...fallbacks].some((ref) => {
     const model = splitModelId(ref)
-    if (!model?.provider || !model.model) continue
-    const { provider } = model
-    const entry = providers[provider]
-    if (isLocalBackend(provider)) {
-      if (entry?.baseUrl) return true
-      continue
-    }
-    if (
-      !Object.hasOwn(CLOUD_PROVIDER_KEY_ENV, provider) ||
-      providerToken(profiles, provider) ||
-      entry?.apiKey ||
-      (entry?.auth === 'none' && entry.baseUrl)
+    if (!model?.provider || !model.model) return false
+    return (
+      !isLocalBackend(model.provider) || !!providers[model.provider]?.baseUrl
     )
-      return true
-    cloudProviders.add(provider)
-  }
-  if (!cloudProviders.size) return false
-  const configured = await openClawConfiguredProviders(effects)
-  if (configured === null) return null
-  return [...cloudProviders].some((provider) => configured.has(provider))
-}
+  })
 
 const PLACEHOLDER_KEY = 'startos'
 
