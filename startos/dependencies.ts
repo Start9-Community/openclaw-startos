@@ -1,6 +1,10 @@
 import { T } from '@start9labs/start-sdk'
 import { sdk } from './sdk'
-import { modelRefs, openclawJson } from './fileModels/openclaw.json'
+import {
+  modelRefs,
+  openclawJson,
+  splitModelId,
+} from './fileModels/openclaw.json'
 import { simplexJson } from './fileModels/simplex.json'
 import { signalJson } from './fileModels/signal.json'
 import { BackendId, LOCAL_BACKENDS } from './localBackends'
@@ -18,7 +22,7 @@ const providerInUse =
       await openclawJson.read((c) => c.agents?.defaults?.model).const(effects),
     )
     return [model.primary, ...(model.fallbacks ?? [])].some(
-      (r) => r?.split('/')[0] === id,
+      (ref) => splitModelId(ref)?.provider === id,
     )
   }
 

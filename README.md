@@ -47,7 +47,7 @@ One image, built here.
 | -------------- | ------------------------------------------------------------------------------- |
 | `openclaw-sub` | The gateway (`primary`) and, while SimpleX or Signal is enabled, `bridge-proxy` |
 
-**`bridge-proxy` is the second daemon, and it exists because of StartOS 0.4.1.** A bridge service gates its binding with a Bearer token at the OS reverse proxy, and since 0.4.1 that gate challenges the internal bridge address too. OpenClaw's channel clients take only a URL, so a small loopback reverse proxy (`assets/bridge-proxy/bridge-proxy.mjs`, mounted read-only into the container) listens on `127.0.0.1`, adds `Authorization: Bearer <key>` and forwards both plain requests and WebSocket upgrades to the bridge's address. The key is the one the bridge publishes in `credentials.json` on its `public` volume, which is mounted read-only and re-read on every connection, so a rotated key needs no restart. The daemon runs only while at least one route exists; `primary` requires it when it does.
+**`bridge-proxy` is the second daemon, and it exists because a bridge's address asks for a key.** A bridge service gates its binding with a Bearer token at the OS reverse proxy, and that gate challenges the internal bridge address too. OpenClaw's channel clients take only a URL, so a small loopback reverse proxy (`assets/bridge-proxy/bridge-proxy.mjs`, mounted read-only into the container) listens on `127.0.0.1`, adds `Authorization: Bearer <key>` and forwards both plain requests and WebSocket upgrades to the bridge's address. The key is the one the bridge publishes in `credentials.json` on its `public` volume, which is mounted read-only and re-read on every connection, so a rotated key needs no restart. The daemon runs only while at least one route exists; `primary` requires it when it does.
 
 **The image also installs `start-cli`**, pinned to a version by a build argument. That binary is what lets the agent administer the server when you grant it access, and it is why the container needs StartOS's root certificate.
 
@@ -109,7 +109,9 @@ One volume, holding the agent and everything it knows, plus whatever shared volu
 | None    | Present, still as the package wrote it                          | Removed, and the marker with it                                          |
 | None    | Present, prompt or command edited                               | Left alone                                                               |
 
-The package recognizes its automation by the declaration key `startos:server-state-snapshot` or, for the one doctor made of the pre-2026.11 heartbeat, by a prompt that is word for word the package's; never by name. It is untouched while its payload is the package's command or that old prompt; with anything else it is the owner's.
+The package recognizes its automation by the declaration key `startos:server-state-snapshot`. For an unkeyed job still carrying the old prompt, it records an unambiguous job ID before conversion, separately from the marker that preserves dismissal. Changing the command leaves the job under the owner's control; changing only its schedule keeps it eligible for conversion.
+
+An older release could convert an unkeyed job without recording its ID. The package leaves those jobs alone: their command is indistinguishable from an owner-created job's. The script does nothing after revocation. Before downgrading to an image without the script, disable that job in Automations.
 
 ### Shared volumes
 
@@ -157,16 +159,16 @@ The `start-cli` configuration is rewritten at every start with the server's curr
 
 ## Dependencies
 
-Six, all optional, and **each active only while it is selected**. All six are declared in `startos/dependencies.ts`, so their version ranges and health checks are published with the package.
+Six, all optional, and **each active only while it is selected**. All six are declared in `startos/dependencies.ts`, which is the source of truth for their version ranges and health checks.
 
-| Dependency               | Required             | Kind      | Version            | Health check  | Why                                 |
-| ------------------------ | -------------------- | --------- | ------------------ | ------------- | ----------------------------------- |
-| Ollama                   | No — only if chosen  | `running` | `>=0.31.2:2`       | `primary`     | Local inference backend             |
-| vLLM                     | No — only if chosen  | `running` | `>=0.23.1-rc.0:13` | `primary`     | Local inference backend             |
-| llama.cpp                | No — only if chosen  | `running` | `>=11960:1`        | `primary`     | Local inference backend             |
-| Maple Proxy              | No — only if chosen  | `running` | `>=0.4.2:0`        | `maple-proxy` | Maple's hosted models               |
-| SimpleX Websocket Bridge | No — only if enabled | `running` | `>=7.0.2:3`        | `websocket`   | Chat and file exchange over SimpleX |
-| Signal Messenger Bridge  | No — only if enabled | `running` | `>=0.101:2`        | `api`         | Chat over Signal                    |
+| Dependency               | Required             | Kind      | Health check  | Why                                 |
+| ------------------------ | -------------------- | --------- | ------------- | ----------------------------------- |
+| Ollama                   | No — only if chosen  | `running` | `primary`     | Local inference backend             |
+| vLLM                     | No — only if chosen  | `running` | `primary`     | Local inference backend             |
+| llama.cpp                | No — only if chosen  | `running` | `primary`     | Local inference backend             |
+| Maple Proxy              | No — only if chosen  | `running` | `maple-proxy` | Maple's hosted models               |
+| SimpleX Websocket Bridge | No — only if enabled | `running` | `websocket`   | Chat and file exchange over SimpleX |
+| Signal Messenger Bridge  | No — only if enabled | `running` | `api`         | Chat over Signal                    |
 
 **The inference dependency follows the model you are actually using.** Whether each is active is derived from the primary model and its fallbacks, so selecting a local backend or Maple Proxy adds it and switching to a cloud provider drops it — including when the switch is made from inside the chat rather than through the action. Each is required to be running _and_ passing its own health check, since an unhealthy model server is the same as an absent one.
 
@@ -176,7 +178,7 @@ Local backends are reached over the internal bridge, and their API key is read d
 
 **Maple Proxy is reached the same way but is not local inference**: it forwards prompts to Maple's hosted enclaves. Its provider ID in `openclaw.json` is `maple` (`maple/<model>`), on host `api-multi`, interface `api`. The default **Maple Proxy** option sets `auth: "none"`, so OpenClaw sends no Bearer header and the proxy uses its own configured key. OpenClaw does not mount the proxy's data or store that key. If the proxy has no key, it rejects the request. Choose **Custom** to send a different key; the action saves it in the `maple:default` profile.
 
-SimpleX is different in kind: enabling it mounts the bridge's file-exchange directories and its `public` volume into this container, resolves the bridge's `ws` binding (`sdk.host.getBridgeAddress`, host `main`, port 5225, plaintext leg) as a `const`, and routes it through the `bridge-proxy` daemon described under [Image and Container Runtime](#image-and-container-runtime). The channel's `wsUrl` is the fixed loopback address `ws://127.0.0.1:5225`; the update migration moves a connection an older release wrote (the bridge address, with `allowUnsafeRemoteWs`) over to it. The minimum bridge version is the first that publishes the key.
+SimpleX is different in kind: enabling it mounts the bridge's file-exchange directories and its `public` volume into this container, resolves the bridge's `ws` binding (`sdk.host.getBridgeAddress`, host `main`, port 5225, plaintext leg) as a `const`, and routes it through the `bridge-proxy` daemon described under [Image and Container Runtime](#image-and-container-runtime). The channel's `wsUrl` is the fixed loopback address `ws://127.0.0.1:5225`; the update migration moves a connection an older release wrote (the bridge address, with `allowUnsafeRemoteWs`) over to it. The bridge version this package requires is the first that publishes the key.
 
 Signal works the same way without the file mounts: Configure Signal sets `channels.signal.transport` to `{ kind: "container", url: "http://127.0.0.1:8080" }`, the bridge's `api` binding (host `main`, port 8080) is a second route on the same `bridge-proxy`, and attachments travel over the bridge's REST API. A `channels.signal` block written by hand before this action existed is left alone until the action is submitted.
 
@@ -206,7 +208,7 @@ Install also raises an **`optional`** Login to StartOS task. It is raised at ins
 
 **Granting StartOS access is opt-in and deliberately not a critical task** — see the action below before running it.
 
-**Updating from an older release migrates OpenClaw's state.** The migration runs OpenClaw's own `doctor --fix --non-interactive` against the stopped service, the same repair OpenClaw's updater runs. Coming from before 2026.11.10 it first points an existing SimpleX channel at the loopback proxy; coming from before 2026.9.4 it also first moves the auth-profiles file out of the agent directory and imports the legacy session store.
+**Updating from an older release migrates OpenClaw's state.** The migration runs OpenClaw's own `doctor --fix --non-interactive` against the stopped service, the same repair OpenClaw's updater runs. Steps for older releases run before it, each only when the update starts from a release that needs it: one points an existing SimpleX channel at the loopback proxy, and one older still moves the auth-profiles file out of the agent directory and imports the legacy session store.
 
 Once doctor finishes its state repairs, the migration checks the pins for SimpleX and Signal if configured through StartOS. It attempts to install a pin if the plugin is missing or behind, even after a passing doctor run: doctor can pass without loading a plugin the gateway needs. An install error is logged, and doctor runs again after any install attempt. A plugin still behind its pin gets the startup check's task.
 
@@ -214,9 +216,9 @@ The migration preserves the authored enablement and deny entries for these plugi
 
 A final Doctor failure aborts the update with Doctor's output. StartOS rolls back to the previous package and restores the pre-update volume snapshot when one exists. Repair OpenClaw runs Doctor manually; it does not run separate recovery commands Doctor recommends.
 
-**Updating to 2026.12.13:0 hands the default agent's workspace back.** Earlier releases copied `SOUL.md` and `IDENTITY.md` over the owner's on every update and kept the server snapshot in `MEMORY.md`. The update removes a recognizable package snapshot from `MEMORY.md`, preserving text before and after it. A `SOUL.md` identical to one a release shipped is replaced by the same text without its `MEMORY.md` and `start-cli` instructions, which the guidance now carries; it is not deleted, because OpenClaw reports a missing `SOUL.md` to the agent instead of recreating it. An edited `SOUL.md` and any `IDENTITY.md` are left as they are.
+**Updating from a release that wrote into the default agent's workspace hands it back.** Those releases copied `SOUL.md` and `IDENTITY.md` over the owner's on every update and kept the server snapshot in `MEMORY.md`. The update removes a recognizable package snapshot from `MEMORY.md`, preserving text before and after it. A `SOUL.md` identical to one a release shipped is replaced by the same text without its `MEMORY.md` and `start-cli` instructions, which the guidance now carries; it is not deleted, because OpenClaw reports a missing `SOUL.md` to the agent instead of recreating it. An edited `SOUL.md` and any `IDENTITY.md` are left as they are.
 
-**Going back one release, to 2026.12.10, is supported; nothing older is.** 2026.12.13 leaves the state databases at the schema 2026.12.10 reads. The downgrade restores the Signal plugin and the version stamp the older OpenClaw requires. It reinstalls the Signal plugin build 2026.12.10 shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The downgrade also turns an unchanged snapshot automation back into the agent turn that refreshes `MEMORY.md`, since the older image has no snapshot script. It keeps the schedule, and does not restore an automation the owner deleted or change an edited one. Maple Proxy is not a managed provider in the older package. Every earlier release refuses the migrated databases, so their downgrades stay disabled.
+**Going back is supported only to releases whose OpenClaw reads the current state databases.** The version files in `startos/versions/` declare which those are, and the manifest publishes the range. A release that leaves the database schemas alone can be gone back from; one that migrates a schema can be only when OpenClaw marks the new schema as readable by the older build. Each step back puts back two things the older OpenClaw does not accept. It reinstalls the Signal plugin build that release shipped with, again with `--no-enable`, because the newer build requires the newer OpenClaw. And it resets `meta.lastTouchedVersion` in `openclaw.json`: OpenClaw records there the release that last wrote the file, and an older gateway refuses to start on a newer stamp. The step back to a release from before the agent guidance also removes the package's guidance entry and the snapshot file, and turns an unchanged snapshot automation back into the agent turn that refreshes `MEMORY.md`, since that image has no snapshot script. It keeps the schedule, and does not restore an automation the owner deleted or change an edited one. If this best-effort restore fails, the downgrade continues; the old image cannot run the snapshot command. That release does not manage Maple Proxy as a provider either. Every release older than the range refuses the migrated databases, so their downgrades stay disabled.
 
 ## Actions
 
@@ -308,13 +310,13 @@ Runs one of OpenClaw's own maintenance commands against the stopped service and 
 
 Three, two of them blocking.
 
-| Task                  | Severity   | Raised when                                                                        | Cleared when                                 |
-| --------------------- | ---------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
-| Set Gateway Password  | `critical` | Any init that finds no password                                                    | The action runs                              |
-| Configure AI Provider | `critical` | Any init that finds no stored key and no primary model on a package-served backend | The action runs, or an init finds a provider |
-| Login to StartOS      | `optional` | Install                                                                            | The action runs                              |
+| Task                  | Severity   | Raised when                                                         | Cleared when                                          |
+| --------------------- | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------- |
+| Set Gateway Password  | `critical` | An init finds no password                                           | The action runs                                       |
+| Configure AI Provider | `critical` | An init finds no selected model, or a local backend without its URL | The action saves, or an init finds a usable selection |
+| Login to StartOS      | `optional` | Install                                                             | The action runs                                       |
 
-`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
+`critical` blocks the service from starting, so a fresh install shows the two setup tasks first. Provider setup requires a selected model: a primary or a fallback, and for a package-served backend its URL in the provider entry. The package does not judge a cloud provider's credentials, which may live in OpenClaw itself; with none, the selection saves and OpenClaw reports the missing key when the model is first used. The login task is `optional` and raised once: dismissing it is a legitimate choice, and nothing raises it again.
 
 ## Health Checks
 
@@ -396,8 +398,8 @@ dependencies:
   - vllm # same
   - llama-cpp # same
   - maple-proxy # same, health check maple-proxy; provider id `maple`
-  - simplex-websocket-bridge # optional, only while the channel is enabled; >=7.0.2:3 publishes the key
-  - signal-messenger-bridge # optional, only while the channel is enabled; >=0.101:2 publishes the key
+  - simplex-websocket-bridge # optional, only while the channel is enabled
+  - signal-messenger-bridge # optional, only while the channel is enabled
 interfaces:
   ui: { type: ui, port: 18789 } # gateway password + one-time browser approval (approve-devices)
 actions:

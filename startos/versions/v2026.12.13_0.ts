@@ -106,8 +106,7 @@ export const v_2026_12_13_0 = VersionInfo.of({
         meta: { lastTouchedVersion: PREVIOUS },
       })
       await removeAgentGuidance(effects)
-      // Best effort, like the plugin pin: a prompt left pointing at the
-      // snapshot file changes nothing once that file is gone.
+      // A failed snapshot restore must not block a downgrade.
       await restoreLegacySnapshotAutomation(effects).catch((e) =>
         console.warn(`Could not restore the snapshot automation: ${String(e)}`),
       )

@@ -23,7 +23,7 @@ OpenClaw is installed into the image at build time by the official `openclaw.bot
   And raise `SIMPLEX_PLUGIN.minVersion` in `startos/actions/configureSimplex.ts` to a SimpleX plugin release that actually loads on the new OpenClaw. **The plugin's peer range is not evidence of that:** 2.0.0 and 2.1.0 both declare `>=2026.9.3-0` yet fail on 2026.10.1, which removed the `plugin-sdk/infra-runtime` subpath they import. Check the release's SDK imports against the new core's exports instead — this prints nothing when every import resolves:
 
   ```bash
-  plugin=2.2.0 core=2026.12.13 d=$(mktemp -d)
+  plugin=2.2.0 core=2026.12.17 d=$(mktemp -d)
   curl -sL "https://registry.npmjs.org/@dangoldbj/openclaw-simplex/-/openclaw-simplex-$plugin.tgz" | tar -xz -C "$d"
   curl -s "https://registry.npmjs.org/openclaw/$core" | jq -r '.exports | keys[]' > "$d/exports"
   grep -rhoE 'openclaw/plugin-sdk[a-zA-Z0-9/_-]*' "$d/package/dist" | sort -u | sed 's#^openclaw#.#' | grep -vxFf "$d/exports"
@@ -48,6 +48,7 @@ OpenClaw is installed into the image at build time by the official `openclaw.bot
 ## Applying the bump
 
 - **OpenClaw** — edit `Dockerfile` and update the `OPENCLAW_VERSION` ARG default to the npm `latest` value (no `v` prefix), keeping any `-N` correction suffix. Then set `startos/versions/current.ts` per the warning above — base version only, downstream bumped. If the new OpenClaw gates startup on a state migration of its own (`gateway.maintenance_required`, exit 78), run it from `migrations.up`; the packaging guide's versions page says when that earns `current.ts` its own file.
+- **`migrations.down`** — allow it only when the previous OpenClaw opens the new release's databases. Compare `PRAGMA user_version` of `state/openclaw.sqlite` and of an agent's `openclaw-agent.sqlite` before and after the new doctor. An unchanged schema qualifies. So does a migration OpenClaw marks as readable by the older build (its `minReader` floor), once the older gateway has been started on the migrated data; otherwise the older build refuses the database and `down` is `IMPOSSIBLE`. A `down` puts back the Signal plugin build and `meta.lastTouchedVersion`.
 - **GitHub CLI** — edit `Dockerfile` and update the `GH_VERSION` ARG default to the new version (no `v` prefix).
 
 After editing, confirm with `grep -rn '<OLD_VERSION>' --include='*.ts' --include=Dockerfile` that no stale references remain.

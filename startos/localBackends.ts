@@ -1,12 +1,11 @@
 import { T } from '@start9labs/start-sdk'
+import { authProfilesJson, providerToken } from './fileModels/authProfiles.json'
 import {
-  authProfilesJson,
-  defaultKeyProfile,
-} from './fileModels/authProfiles.json'
-import {
+  modelRefs,
   openclawJson,
   ProviderEntry,
   SecretInput,
+  splitModelId,
 } from './fileModels/openclaw.json'
 import { sdk } from './sdk'
 import { readDependencyApiKey } from './utils'
@@ -67,6 +66,21 @@ export type BackendId = keyof typeof LOCAL_BACKENDS
 
 export const isLocalBackend = (id: string): id is BackendId =>
   Object.hasOwn(LOCAL_BACKENDS, id)
+
+export type Providers = Record<string, ProviderEntry | undefined>
+
+/** Whether a model is selected. OpenClaw reports a cloud provider's missing key. */
+export const hasSelectedModel = (
+  { primary, fallbacks = [] }: ReturnType<typeof modelRefs>,
+  providers: Providers,
+) =>
+  [primary, ...fallbacks].some((ref) => {
+    const model = splitModelId(ref)
+    if (!model?.provider || !model.model) return false
+    return (
+      !isLocalBackend(model.provider) || !!providers[model.provider]?.baseUrl
+    )
+  })
 
 const PLACEHOLDER_KEY = 'startos'
 
@@ -137,13 +151,12 @@ export async function refreshLocalBackends(effects: T.Effects): Promise<void> {
   for (const [id, entry] of Object.entries(providers)) {
     if (!isLocalBackend(id) || !entry) continue
     const baseUrl = await depApiBaseUrl(effects, id)
-    const custom = profiles[defaultKeyProfile(id)]
-    const auth =
-      custom?.type === 'token'
-        ? { auth: 'api-key', apiKey: custom.token }
-        : LOCAL_BACKENDS[id].defaultKey === 'published'
-          ? await defaultBackendAuth(effects, id)
-          : null
+    const custom = providerToken(profiles, id)
+    const auth = custom
+      ? { auth: 'api-key', apiKey: custom }
+      : LOCAL_BACKENDS[id].defaultKey === 'published'
+        ? await defaultBackendAuth(effects, id)
+        : null
     const update = {
       ...(baseUrl && baseUrl !== entry.baseUrl ? { baseUrl } : {}),
       ...(auth && (auth.apiKey !== entry.apiKey || auth.auth !== entry.auth)

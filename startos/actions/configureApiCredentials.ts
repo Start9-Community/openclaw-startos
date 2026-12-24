@@ -5,12 +5,14 @@ import {
   authProfilesJson,
   CLOUD_PROVIDER_KEY_ENV,
   defaultKeyProfile,
+  providerToken,
 } from '../fileModels/authProfiles.json'
 import {
   ModelRow,
   modelRefs,
   openclawJson,
   ProviderEntry,
+  splitModelId,
 } from '../fileModels/openclaw.json'
 import {
   BackendAuth,
@@ -20,6 +22,7 @@ import {
   isLocalBackend,
   LOCAL_BACKENDS,
   manualBackendKey,
+  Providers,
 } from '../localBackends'
 import { i18n } from '../i18n'
 
@@ -330,16 +333,6 @@ const inputSpec = InputSpec.of({
 
 // --- Prefill helpers ---
 
-type Providers = Record<string, ProviderEntry | undefined>
-
-function splitModelId(id: string | undefined) {
-  if (!id) return undefined
-  const i = id.indexOf('/')
-  return i === -1
-    ? { provider: 'anthropic', model: id }
-    : { provider: id.slice(0, i), model: id.slice(i + 1) }
-}
-
 // A backend's form value, read back off its stored entry. The key itself is
 // never echoed, only which choice is in use: Custom when a key is saved for
 // it, or when a keyless backend carries a key (or SecretRef) set by hand. A
@@ -354,9 +347,7 @@ function prefillBackend(
   const entry = providers[id]
   const row = entry?.models?.find((m) => m.id === model)
   const context = row?.[backend.contextKey]
-  const custom =
-    profiles[defaultKeyProfile(id)]?.type === 'token' ||
-    !!manualBackendKey(id, entry)
+  const custom = !!(providerToken(profiles, id) || manualBackendKey(id, entry))
   return {
     model,
     keySource: {
@@ -518,10 +509,9 @@ async function resolveBackendAuth(
     )
   }
 
-  const saved = profiles[profile]
   const apiKey =
     choice.customKey ||
-    (saved?.type === 'token' && saved.token) ||
+    providerToken(profiles, id) ||
     manualBackendKey(id, onDisk)
   if (!apiKey)
     throw new Error(
@@ -617,8 +607,7 @@ export const configureApiCredentials = sdk.Action.withInput(
       delete profiles[defaultKeyProfile(provider)]
     for (const [provider, key] of cloudKeys) {
       const profile = defaultKeyProfile(provider)
-      const previous = existing[profile]
-      const token = key || (previous?.type === 'token' && previous.token)
+      const token = key || providerToken(existing, provider)
       if (token) profiles[profile] = { type: 'token', provider, token }
     }
 
