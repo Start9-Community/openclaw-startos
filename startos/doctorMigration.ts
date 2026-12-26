@@ -9,7 +9,7 @@ import {
 } from './actions/configureSimplex'
 import { openclawJson } from './fileModels/openclaw.json'
 import { i18n } from './i18n'
-import { pluginPolicyId } from './plugins'
+import { pinPluginForDowngrade, pluginPolicyId } from './plugins'
 import { DOCTOR_TIMEOUT_MS, runOpenclawCliStopped } from './utils'
 
 // A migration cannot submit a channel's action, so it upgrades the plugin itself.
@@ -154,4 +154,13 @@ export async function migrateWithDoctor(
   assertDoctorSucceeded(
     attempted ? await runMigrationDoctor(effects, afterEachDoctorRun) : first,
   )
+}
+
+/** Sets the downgrade target's config stamp and pins installed Signal best-effort. */
+export async function prepareOpenClawDowngrade(
+  effects: T.Effects,
+  version: string,
+): Promise<void> {
+  await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, version)
+  await openclawJson.merge(effects, { meta: { lastTouchedVersion: version } })
 }

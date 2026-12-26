@@ -1,9 +1,6 @@
 import { VersionInfo } from '@start9labs/start-sdk'
-import { SIGNAL_PLUGIN } from '../actions/configureSignal'
-import { migrateWithDoctor } from '../doctorMigration'
-import { openclawJson } from '../fileModels/openclaw.json'
+import { migrateWithDoctor, prepareOpenClawDowngrade } from '../doctorMigration'
 import { removeAgentGuidance } from '../guidance'
-import { pinPluginForDowngrade } from '../plugins'
 import { removeServerState } from '../serverState'
 import { restoreLegacySnapshotAutomation } from '../snapshotAutomation'
 import { retirePackageWorkspaceContent } from '../workspaceRetirement'
@@ -101,10 +98,7 @@ export const v_2026_12_13_0 = VersionInfo.of({
     // it, which the install below and ordinary use both set, and on which an
     // older gateway refuses to start.
     down: async ({ effects }) => {
-      await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, PREVIOUS)
-      await openclawJson.merge(effects, {
-        meta: { lastTouchedVersion: PREVIOUS },
-      })
+      await prepareOpenClawDowngrade(effects, PREVIOUS)
       await removeAgentGuidance(effects)
       // A failed snapshot restore must not block a downgrade.
       await restoreLegacySnapshotAutomation(effects).catch((e) =>

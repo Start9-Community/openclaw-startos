@@ -1,8 +1,5 @@
 import { VersionInfo } from '@start9labs/start-sdk'
-import { SIGNAL_PLUGIN } from '../actions/configureSignal'
-import { migrateWithDoctor } from '../doctorMigration'
-import { openclawJson } from '../fileModels/openclaw.json'
-import { pinPluginForDowngrade } from '../plugins'
+import { migrateWithDoctor, prepareOpenClawDowngrade } from '../doctorMigration'
 
 const PREVIOUS = '2026.12.13'
 
@@ -84,10 +81,7 @@ export const v_2026_12_17_0 = VersionInfo.of({
     // 2026.12.17 build requires that OpenClaw, and the config's stamp of the
     // release that last wrote it, on which an older gateway refuses to start.
     down: async ({ effects }) => {
-      await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, PREVIOUS)
-      await openclawJson.merge(effects, {
-        meta: { lastTouchedVersion: PREVIOUS },
-      })
+      await prepareOpenClawDowngrade(effects, PREVIOUS)
     },
   },
 })
