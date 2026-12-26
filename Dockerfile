@@ -5,7 +5,7 @@ RUN [ "$(node --version)" = "v26.15.1" ]
 
 ARG START_CLI_VERSION
 ARG GH_VERSION=2.108.0
-ARG OPENCLAW_VERSION=2026.12.17
+ARG OPENCLAW_VERSION=2026.12.21
 
 # Install dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
