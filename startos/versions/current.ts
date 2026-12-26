@@ -1,8 +1,5 @@
 import { VersionInfo } from '@start9labs/start-sdk'
-import { SIGNAL_PLUGIN } from '../actions/configureSignal'
-import { migrateWithDoctor } from '../doctorMigration'
-import { openclawJson } from '../fileModels/openclaw.json'
-import { pinPluginForDowngrade } from '../plugins'
+import { migrateWithDoctor, prepareOpenClawDowngrade } from '../doctorMigration'
 
 const PREVIOUS = '2026.12.17'
 
@@ -103,10 +100,7 @@ export const current = VersionInfo.of({
     // one; the sessions themselves are. The Dreaming settings, schedule and
     // state that doctor retired on the way up are not restored.
     down: async ({ effects }) => {
-      await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, PREVIOUS)
-      await openclawJson.merge(effects, {
-        meta: { lastTouchedVersion: PREVIOUS },
-      })
+      await prepareOpenClawDowngrade(effects, PREVIOUS)
     },
   },
 })
