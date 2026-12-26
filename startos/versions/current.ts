@@ -84,18 +84,12 @@ export const current = VersionInfo.of({
   },
   migrations: {
     up: async ({ effects }) => {
-      // Coming from 2026.12.17 there is no state to convert: the databases
-      // stay at the same schema. What moves is the Signal plugin, which is
-      // released with OpenClaw and pinned to it. Doctor brings it to the new
-      // release, and the helper installs the pin when doctor did not. Doctor
-      // also removes the settings and state of Dreaming, which this release
+      // Coming from 2026.12.17 the databases stay at the same schema. Doctor
+      // removes the settings and state of Dreaming, which this release
       // retires.
       await migrateWithDoctor(effects)
     },
-    // 2026.12.17 reads these databases as they are. Two things it does not
-    // accept are put back: the Signal plugin, whose 2026.12.21 build requires
-    // that OpenClaw, and the config's stamp of the release that last wrote
-    // it, on which an older gateway refuses to start. Session diagnostics the
+    // 2026.12.17 reads these databases as they are. Session diagnostics the
     // newer OpenClaw wrote to its separate logs are not readable by the older
     // one; the sessions themselves are. The Dreaming settings, schedule and
     // state that doctor retired on the way up are not restored.
