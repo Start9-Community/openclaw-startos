@@ -69,17 +69,12 @@ export const v_2026_12_17_0 = VersionInfo.of({
   },
   migrations: {
     up: async ({ effects }) => {
-      // 2026.12.17 moves the agent database from schema 47 to 48, and doctor
-      // moves the Signal plugin, which is released with OpenClaw and pinned
-      // to it; the helper installs the pin when doctor did not.
+      // 2026.12.17 moves the agent database from schema 47 to 48.
       await migrateWithDoctor(effects)
     },
     // 2026.12.13 reads these databases as they are: the state database is
     // unchanged, and OpenClaw marks agent schema 48 as readable by every build
-    // from schema 43 on. As in the previous release, two things the older
-    // OpenClaw does not accept are put back: the Signal plugin, whose
-    // 2026.12.17 build requires that OpenClaw, and the config's stamp of the
-    // release that last wrote it, on which an older gateway refuses to start.
+    // from schema 43 on.
     down: async ({ effects }) => {
       await prepareOpenClawDowngrade(effects, PREVIOUS)
     },
