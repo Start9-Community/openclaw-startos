@@ -9,7 +9,7 @@ import {
 } from './actions/configureSimplex'
 import { openclawJson } from './fileModels/openclaw.json'
 import { i18n } from './i18n'
-import { pluginPolicyId } from './plugins'
+import { pinPluginForDowngrade, pluginPolicyId } from './plugins'
 import { DOCTOR_TIMEOUT_MS, runOpenclawCliStopped } from './utils'
 
 // A migration cannot submit a channel's action, so it upgrades the plugin itself.
@@ -125,9 +125,11 @@ export async function migrateStateWithDoctor(effects: T.Effects) {
 }
 
 /**
- * Repairs state before reconciling channel plugin pins; the last repair must
- * pass. `afterEachDoctorRun` is for what must be recorded as soon as doctor
- * has changed it, whether or not the migration then succeeds.
+ * The `up` of an OpenClaw update. Repairs state before reconciling channel
+ * plugin pins; the last repair must pass. Doctor moves the Signal plugin,
+ * which is released with OpenClaw and pinned to it, and the pin is installed
+ * here when doctor did not. `afterEachDoctorRun` is for what must be recorded
+ * as soon as doctor has changed it, whether or not the migration then succeeds.
  */
 export async function migrateWithDoctor(
   effects: T.Effects,
@@ -154,4 +156,19 @@ export async function migrateWithDoctor(
   assertDoctorSucceeded(
     attempted ? await runMigrationDoctor(effects, afterEachDoctorRun) : first,
   )
+}
+
+/**
+ * The `down` of an OpenClaw update, for a previous release that opens these
+ * databases (UPDATING.md says when that holds). Puts back the two things an
+ * older OpenClaw does not accept: the Signal plugin, whose newer build
+ * requires the newer OpenClaw (best effort), and the config's stamp of the
+ * release that last wrote it, on which an older gateway refuses to start.
+ */
+export async function prepareOpenClawDowngrade(
+  effects: T.Effects,
+  version: string,
+): Promise<void> {
+  await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, version)
+  await openclawJson.merge(effects, { meta: { lastTouchedVersion: version } })
 }

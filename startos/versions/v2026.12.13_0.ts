@@ -1,9 +1,6 @@
 import { VersionInfo } from '@start9labs/start-sdk'
-import { SIGNAL_PLUGIN } from '../actions/configureSignal'
-import { migrateWithDoctor } from '../doctorMigration'
-import { openclawJson } from '../fileModels/openclaw.json'
+import { migrateWithDoctor, prepareOpenClawDowngrade } from '../doctorMigration'
 import { removeAgentGuidance } from '../guidance'
-import { pinPluginForDowngrade } from '../plugins'
 import { removeServerState } from '../serverState'
 import { restoreLegacySnapshotAutomation } from '../snapshotAutomation'
 import { retirePackageWorkspaceContent } from '../workspaceRetirement'
@@ -86,25 +83,15 @@ export const v_2026_12_13_0 = VersionInfo.of({
   },
   migrations: {
     up: async ({ effects }) => {
-      // Coming from 2026.12.10 there is no state to convert: the databases
-      // stay at the same schema. What moves is the Signal plugin, which is
-      // released with OpenClaw and pinned to it. Doctor brings it to the new
-      // release, and the helper installs the pin when doctor did not.
+      // Coming from 2026.12.10 the databases stay at the same schema.
       await migrateWithDoctor(effects)
       // This release stops writing into the agent's workspace; hand back
       // what earlier ones put there.
       await retirePackageWorkspaceContent()
     },
-    // 2026.12.10 reads these databases as they are. Two things it does not
-    // accept are put back: the Signal plugin, whose 2026.12.13 build requires
-    // that OpenClaw, and the config's stamp of the release that last wrote
-    // it, which the install below and ordinary use both set, and on which an
-    // older gateway refuses to start.
+    // 2026.12.10 reads these databases as they are.
     down: async ({ effects }) => {
-      await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, PREVIOUS)
-      await openclawJson.merge(effects, {
-        meta: { lastTouchedVersion: PREVIOUS },
-      })
+      await prepareOpenClawDowngrade(effects, PREVIOUS)
       await removeAgentGuidance(effects)
       // A failed snapshot restore must not block a downgrade.
       await restoreLegacySnapshotAutomation(effects).catch((e) =>
