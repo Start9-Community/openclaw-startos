@@ -27,7 +27,7 @@ const { InputSpec, Value, Variants } = sdk
 export const SIMPLEX_PLUGIN: ChannelPlugin = {
   id: 'openclaw-simplex',
   name: '@dangoldbj/openclaw-simplex',
-  minVersion: '2.2.0',
+  minVersion: '2.3.0',
   installError: () => i18n('Could not install the SimpleX plugin'),
 }
 

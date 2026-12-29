@@ -160,15 +160,21 @@ export async function migrateWithDoctor(
 
 /**
  * The `down` of an OpenClaw update, for a previous release that opens these
- * databases (UPDATING.md says when that holds). Puts back the two things an
- * older OpenClaw does not accept: the Signal plugin, whose newer build
- * requires the newer OpenClaw (best effort), and the config's stamp of the
- * release that last wrote it, on which an older gateway refuses to start.
+ * databases (UPDATING.md says when that holds). Puts back what an older
+ * OpenClaw does not accept: the Signal plugin, whose newer build requires the
+ * newer OpenClaw (best effort), and the config's stamp of the release that
+ * last wrote it, on which an older gateway refuses to start. `simplexVersion`
+ * is for an update that raised the SimpleX plugin to a release the previous
+ * OpenClaw cannot load: that build is put back too, when the plugin is
+ * installed. The stamp goes last, since installing a plugin writes the config.
  */
 export async function prepareOpenClawDowngrade(
   effects: T.Effects,
   version: string,
+  simplexVersion?: string,
 ): Promise<void> {
   await pinPluginForDowngrade(effects, SIGNAL_PLUGIN, version)
+  if (simplexVersion)
+    await pinPluginForDowngrade(effects, SIMPLEX_PLUGIN, simplexVersion)
   await openclawJson.merge(effects, { meta: { lastTouchedVersion: version } })
 }
